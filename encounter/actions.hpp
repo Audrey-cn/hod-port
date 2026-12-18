@@ -78,4 +78,32 @@ inline const ActionDesc* puppetDesc(int action){
     for(const auto& d:puppetActions)if(d.action==action)return &d;
     return nullptr;
 }
+
+// last: selected states from LastSelection (sub_822A67D0 output states
+// 2..11,14..17). Each state runs the original Last.jnt2 animation clip
+// selected by the raid catalog (clip ids 21/6 for modes 1/2, original
+// duration/trigger from p_last/JNT2). Handlers 2..11 and 17 spawn 15 aimed
+// projectiles per cast via sub_822A7F40 (bone 31/35); states 14/15/16 are
+// position/state modifiers with a single aim shot. Even states use the ranged
+// visual, odd states the ground visual (inference from handler/layout).
+inline constexpr ActionDesc lastActions[]={
+    {2,2,21,duration(2,1),event(2,1),1,Shot::Fan,15},
+    {3,3,6, duration(2,2),event(2,2),2,Shot::Volley,15},
+    {4,4,21,duration(2,1),event(2,1),1,Shot::Fan,15},
+    {5,5,6, duration(2,2),event(2,2),2,Shot::Volley,15},
+    {6,6,21,duration(2,1),event(2,1),1,Shot::Fan,15},
+    {7,7,6, duration(2,2),event(2,2),2,Shot::Volley,15},
+    {8,8,21,duration(2,1),event(2,1),1,Shot::Fan,15},
+    {9,9,6, duration(2,2),event(2,2),2,Shot::Volley,15},
+    {10,10,21,duration(2,1),event(2,1),1,Shot::Fan,15},
+    {11,11,6,duration(2,2),event(2,2),2,Shot::Volley,15},
+    {14,14,21,duration(2,1),event(2,1),1,Shot::Aim,1},
+    {15,15,6,duration(2,2),event(2,2),2,Shot::Aim,1},
+    {16,16,21,duration(2,1),event(2,1),1,Shot::Aim,1},
+    {17,17,6,duration(2,2),event(2,2),2,Shot::Fan,15},
+};
+inline const ActionDesc* lastDescForState(int state){
+    for(const auto& d:lastActions)if(d.action==state)return &d;
+    return nullptr;
+}
 }

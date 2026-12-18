@@ -284,6 +284,12 @@ void verifyBurst(Encounter& e,const Terrain& map,Point inside,Point out,int mode
                desc->trigger==trigger && desc->shot==kind && desc->burst==e.castBurst);
         VERIFY(seq/3==e.form && seq%3==desc->visual);
         VERIFY(e.followCount==desc->followCount && e.followIndex==(desc->followCount?0:-1));
+    }else if(e.rule->selector==Selector::Last){
+        const auto* desc=lastDescForState(e.selected);
+        VERIFY(desc && desc->handler==e.handler && desc->anim==e.anim &&
+               actionTotalTicks(*desc)==d && desc->trigger==trigger &&
+               desc->shot==kind && desc->burst==e.castBurst);
+        VERIFY(seq/3==e.form && seq%3==desc->visual);
     }else{
         VERIFY(seq==e.form*3+mode);
     }
