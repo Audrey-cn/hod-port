@@ -34,6 +34,7 @@ static bool walk(int level,const Terrain& terrain, Mechanisms props, MovingFloor
     assert(y);
     if(level)gold.y=*y-32;
     Body actor{float(seed.x),float(seed.y)};
+    Body held;bool hold=false;
     if(level==3){
         int i=props.findTarget(actor,false);
         assert(i>=0&&props.list[i].kind==Kind::Mirror&&props.transport(terrain,actor,props.list[i]));
@@ -45,7 +46,7 @@ static bool walk(int level,const Terrain& terrain, Mechanisms props, MovingFloor
         assert(s!=props.list.end());
         auto bottom=terrain.floor(seed.switchX,seed.switchY-16,seed.switchY+16);
         Body contact{s->x,float(bottom.value_or(seed.switchY)),0,0,true};
-        if(s->kind==Kind::Plate)props.gates(contact,contact.x,1);
+        if(s->kind==Kind::Plate){props.gates(contact,contact.x,1);held=contact;hold=true;}
         else{
             int selection=props.findTarget(contact,false);
             assert(selection==s-props.list.begin());
@@ -60,6 +61,10 @@ static bool walk(int level,const Terrain& terrain, Mechanisms props, MovingFloor
         if(drop)--drop;
         if(actor.wall&&actor.grounded){actor.vy=-5.5f;actor.grounded=false;}
         if(actor.grounded&&actor.y<*y&&props.supports(actor,tick)){drop=10;actor.vy=1;}
+        // The entry fixture starts after a manually triggered switch. A
+        // momentary pressure plate needs a held body; its release sequence is
+        // covered separately by test_rules.cpp.
+        if(hold)props.gates(held,held.x,tick);
         const float oldx=actor.x,oldy=actor.y;
         actor.vx=std::abs(actor.x-gold.x)<2?0.f:actor.x>gold.x?-1.65f:1.65f;
         floors.advance(props,tick);
