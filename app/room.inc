@@ -17,8 +17,12 @@ bool roomOverloadActive=false;
 bool recovering19=false;
 std::string roomSaveKey19,roomSavePayload19;
 std::string settlementKey19(const lan24::SettlementRecord& r){
-    return std::to_string(r.session)+"/"+std::to_string(r.digest)+"/"+
-           std::to_string(r.ticks)+"/"+std::to_string(r.stage);
+    std::string key=std::to_string(r.session)+"/"+std::to_string(r.digest)+"/"+
+                    std::to_string(r.ticks)+"/"+std::to_string(r.stage)+"/"+
+                    std::to_string(r.hard?1:0)+"/"+std::to_string(r.members)+"/"+
+                    std::to_string(r.claimed);
+    for(int i=0;i<r.members&&i<6;++i)key+="/"+std::to_string(r.awards[i]);
+    return key;
 }
 void resetRoomInput(){
     pendingRoom.clear();pendingDownRoom=0;roomOverloadStart=0;roomOverloadNs=0;
@@ -67,18 +71,19 @@ int saveRoom(JNIEnv* j,jobject self,const Play& p){
     auto cls=j->GetObjectClass(self);
     auto readPouch=j->GetMethodID(cls,"readPouch","(ZZ)Ljava/lang/String;");
     auto record=j->GetMethodID(cls,"recordClearKey","(IIIIZZLjava/lang/String;Ljava/lang/String;)I");
-    std::string key=std::to_string(p.stageIndex)+"/"+std::to_string(int(p.hard))+"/"+
-                    std::to_string(p.ticks)+"/"+std::to_string(p.completion.awards[0])+"/"+
-                    std::to_string(lobby.slot())+"/"+std::to_string(int(validating));
-    std::string encoded;
-    bool retried=key==roomSaveKey19&&!roomSavePayload19.empty();
     lan24::SettlementRecord pending;
     bool hasPending=lobby.settlement(pending);
+    // Cache identity includes the full completion key (session/digest/ticks/
+    // stage/hard/members/claimed/awards), never only tick/award, so two
+    // consecutive games can never reuse each other's merged payload/clear key.
+    std::string settleKey=hasPending?settlementKey19(pending):"";
+    std::string key=settleKey+"/"+std::to_string(lobby.slot())+"/"+std::to_string(int(validating));
+    std::string encoded;
+    bool retried=!settleKey.empty()&&key==roomSaveKey19&&!roomSavePayload19.empty();
     if(!retried&&(!hasPending||pending.state!=lan24::SettlementRecord::Committed)){
         LOG("room commit duplicate_or_uncommitted slot=%d stage=%d tick=%d",lobby.slot(),p.stageIndex+1,p.ticks);
         j->DeleteLocalRef(cls);return -1;
     }
-    std::string settleKey=hasPending?settlementKey19(pending):"";
     if(retried) encoded=roomSavePayload19;
     else{
         auto data=(jstring)j->CallObjectMethod(self,readPouch,jboolean(validating),jboolean(p.hard));

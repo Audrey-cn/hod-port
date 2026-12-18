@@ -42,7 +42,7 @@ def parse_result(text):
     return {'state': state, 'tick': tick, 'store': store, 'ledger': ledger}
 
 
-async def run(mode='clean', timeout=100, result_out=None, offline_recover=True):
+async def run(mode='clean', timeout=100, result_out=None, offline_recover=True, seat_root=None):
     internal = await free_port()
     fault_log = []
 
@@ -78,6 +78,12 @@ async def run(mode='clean', timeout=100, result_out=None, offline_recover=True):
             if direction[0] == 'c2s' and frame.kind == 10 and seat == 5:
                 fault_log.append(('forward_close', direction, seat, frame.kind, frame.index))
                 return {'close_after': True}
+        if mode == 'host_crash_prepared':
+            # Delay the last guest's Victory so the host remains in Prepared
+            # while the harness restarts it (real process crash, no injected state).
+            if direction[0] == 'c2s' and frame.kind == 6 and seat == 5:
+                fault_log.append(('delay_victory', direction, seat, frame.kind, frame.index))
+                return {'delay_ms': 1500}
         if mode == 'commit_crash_s2c':
             # Host Commit broadcast is withheld from seat 5; seat 5 keeps its
             # persisted Prepared result while the other five clear. The harness
@@ -102,15 +108,17 @@ async def run(mode='clean', timeout=100, result_out=None, offline_recover=True):
     logdir = HERE / 'private' / f'terminal-{mode}-{int(time.time())}'
     logdir.mkdir(parents=True, exist_ok=True)
     procs = []
+    seat_dirs = {}
 
     async def launch(role_args, env_port, name, wait_for=None, deadline=15, extra_env=None):
         env = dict(ENV)
         env['LAN_PORT'] = str(env_port)
-        seatdir = logdir / name
+        seatdir = (Path(seat_root) / name) if seat_root else (logdir / name)
         seatdir.mkdir(parents=True, exist_ok=True)
         env['LAN_LEDGER'] = str(seatdir / 'settlement.ledger')
         env['LAN_STORE'] = str(seatdir / 'store')
         env['LAN_STORE_LABEL'] = 'partition'
+        seat_dirs[name] = str(seatdir)
         if extra_env:
             env.update(extra_env)
         path = logdir / f'{name}.log'
@@ -151,6 +159,13 @@ async def run(mode='clean', timeout=100, result_out=None, offline_recover=True):
         while any(p.returncode is None for _, p, _ in procs):
             if time.monotonic() > end:
                 raise RuntimeError('terminal trial timeout')
+            if mode == 'host_crash_prepared' and crashed_name is None:
+                hp = next((p for n, p, _ in procs if n == 'host'), None)
+                hl = logdir / 'host' / 'settlement.ledger'
+                if hp and hp.returncode is None and hl.exists() and 'state=prepared' in hl.read_text():
+                    hp.kill()
+                    await hp.wait()
+                    crashed_name = 'host'
             if mode == 'commit_crash_s2c' and crashed_name is None:
                 g5 = next((p for n, p, _ in procs if n == 'guest-5'), None)
                 gl = logdir / 'guest-5' / 'settlement.ledger'
@@ -182,6 +197,9 @@ async def run(mode='clean', timeout=100, result_out=None, offline_recover=True):
             out.close()
         text_host = host_path.read_text()
         rows = {'host': parse_result(text_host), 'guests': []}
+        if crashed_name == 'host':
+            rows['host']['state'] = 'crashed'
+            rows['host']['tick'] = None
         cleared = 0
         digests = set()
         for i, path in enumerate(guests, 1):
@@ -208,16 +226,15 @@ async def run(mode='clean', timeout=100, result_out=None, offline_recover=True):
             if stores: print(f'{name} {stores[-1]}')
         ledgers=[logdir/name/'settlement.ledger' for name in ['host','guest-1','guest-2','guest-3','guest-4','guest-5']]
         existing=[str(p) for p in ledgers if p.exists()]
-        if existing and offline_recover and mode not in ('commit_crash_s2c',):
+        if existing and offline_recover and mode not in ('commit_crash_s2c', 'host_crash_prepared'):
             import subprocess as sp
             out=sp.run(['./private/settle_recover',*existing],capture_output=True,text=True)
             for line in out.stdout.splitlines(): print('ledger_recover '+line)
             print('ledger_recover_exit',out.returncode)
         if result_out is not None:
             result_out['logdir'] = str(logdir)
-            result_out['seats'] = {'host': str(logdir / 'host')}
-            for i in range(1, 6):
-                result_out['seats'][f'guest-{i}'] = str(logdir / f'guest-{i}')
+            result_out['seats'] = {name: seat_dirs.get(name, str(logdir / name))
+                                   for name in ['host', 'guest-1', 'guest-2', 'guest-3', 'guest-4', 'guest-5']}
             result_out['rows'] = rows
         return cleared, len(digests), rows
     finally:

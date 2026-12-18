@@ -14,6 +14,8 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 namespace lan24 {
 struct SettlementRecord {
     uint32_t session=0;
@@ -121,10 +123,44 @@ inline bool decodeSettlement(std::string_view text,SettlementRecord& r){
     if(!(hasHeader&&hasSession&&hasStage&&hasHard&&hasTicks&&hasDigest&&hasMembers&&hasClaimed&&hasState&&hasAwards))return false;
     r=out;return true;
 }
-inline bool readSettlementFile(const std::string& path,SettlementRecord& out){
-    std::ifstream f(path);if(!f)return false;
+// A ledger file is an append-order journal of completion records (oldest to
+// newest). decodeSettlement still parses a single record (v1/v2 compatible) and
+// readSettlementFile returns the newest record, while the journal parser keeps
+// every previously persisted completion so a later game never overwrites an
+// earlier unclaimed record.
+inline bool decodeSettlementJournal(std::string_view text,SettlementRecord& out,std::vector<SettlementRecord>& records){
+    records.clear();
+    std::vector<size_t> starts;
+    size_t p=0;
+    while(p<text.size()){
+        size_t end=text.find('\n',p);
+        std::string_view line=text.substr(p,end==std::string_view::npos?std::string_view::npos:end-p);
+        if(line=="HOD_SETTLE 1"||line=="HOD_SETTLE 2")starts.push_back(p);
+        if(end==std::string_view::npos)break;
+        p=end+1;
+    }
+    if(starts.empty())return false;
+    for(size_t i=0;i<starts.size();++i){
+        size_t begin=starts[i];
+        size_t end=i+1<starts.size()?starts[i+1]:text.size();
+        SettlementRecord rec;
+        if(!decodeSettlement(text.substr(begin,end-begin),rec))return false;
+        records.push_back(std::move(rec));
+    }
+    if(records.empty())return false;
+    out=records.back();
+    return true;
+}
+inline bool readSettlementJournal(const std::string& path,std::vector<SettlementRecord>& records){
+    std::ifstream f(path,std::ios::binary);if(!f)return false;
     std::string text((std::istreambuf_iterator<char>(f)),std::istreambuf_iterator<char>());
-    return decodeSettlement(text,out);
+    SettlementRecord newest;
+    return decodeSettlementJournal(text,newest,records);
+}
+inline bool readSettlementFile(const std::string& path,SettlementRecord& out){
+    std::vector<SettlementRecord> records;
+    if(!readSettlementJournal(path,records))return false;
+    out=records.back();return true;
 }
 inline bool writeSettlementFile(const std::string& path,const SettlementRecord& r){
     if(path.empty())return false;
@@ -135,14 +171,86 @@ inline bool writeSettlementFile(const std::string& path,const SettlementRecord& 
     if(!f)return false;f.close();
     return std::rename(tmp.c_str(),path.c_str())==0;
 }
+inline bool writeSettlementJournal(const std::string& path,const std::vector<SettlementRecord>& records){
+    if(path.empty())return false;
+    auto tmp=path+".tmp";
+    std::ofstream f(tmp,std::ios::trunc|std::ios::binary);
+    if(!f)return false;
+    std::string text;
+    for(size_t i=0;i<records.size();++i){
+        if(i)text+="\n";
+        text+=encodeSettlement(records[i]);
+    }
+    f.write(text.data(),std::streamsize(text.size()));f.flush();
+    if(!f)return false;f.close();
+    return std::rename(tmp.c_str(),path.c_str())==0;
+}
 struct SettlementLedger {
     std::string path;
     SettlementRecord rec;
-    bool load(){return !path.empty()&&readSettlementFile(path,rec);}
-    bool save()const{return writeSettlementFile(path,rec);}
+    std::vector<SettlementRecord> history;
+    SettlementLedger()=default;
+    SettlementLedger(std::string p,SettlementRecord r):path(std::move(p)),rec(std::move(r)){}
+    bool loadAll(){
+        history.clear();
+        if(path.empty())return false;
+        SettlementRecord newest;
+        if(!readSettlementJournal(path,history))return false;
+        rec=newest=history.back();
+        return true;
+    }
+    bool load(){return loadAll();}
+    // Upsert this record into the existing on-disk journal without discarding
+    // older completions. Atomic temp+rename keeps the old file on failure.
+    bool save()const{
+        if(path.empty())return false;
+        std::vector<SettlementRecord> all;
+        std::ifstream probe(path,std::ios::binary);
+        if(probe){
+            probe.close();
+            readSettlementJournal(path,all);
+        }
+        bool replaced=false;
+        for(auto& entry:all){
+            if(SettlementRecord::sameCompletion(entry,rec)){entry=rec;replaced=true;break;}
+        }
+        if(!replaced)all.push_back(rec);
+        if(!writeSettlementJournal(path,all))return false;
+        return true;
+    }
     bool prepare(const SettlementRecord& fresh){
-        rec=fresh;rec.state=SettlementRecord::Prepared;
-        return save();
+        std::vector<SettlementRecord> existing;
+        if(!path.empty()){
+            std::ifstream f(path,std::ios::binary);
+            if(f){
+                std::string text((std::istreambuf_iterator<char>(f)),std::istreambuf_iterator<char>());
+                if(!text.empty()){
+                    SettlementRecord newest;
+                    if(!decodeSettlementJournal(text,newest,existing)){
+                        // Preserve an unreadable legacy/corrupt log beside the
+                        // new journal instead of silently overwriting it.
+                        std::ofstream bak(path+".bak",std::ios::trunc|std::ios::binary);
+                        if(bak){bak.write(text.data(),std::streamsize(text.size()));bak.flush();}
+                        existing.clear();
+                    }
+                }
+            }
+        }
+        SettlementRecord r=fresh;r.state=SettlementRecord::Prepared;
+        bool upserted=false;
+        for(auto& entry:existing){
+            if(SettlementRecord::sameCompletion(entry,fresh)){
+                if(entry.state==SettlementRecord::Committed||entry.state==SettlementRecord::Applied){
+                    // Never downgrade a completion that was already confirmed or
+                    // paid by a stale retry.
+                    history=existing;rec=entry;return save();
+                }
+                entry=r;upserted=true;break;
+            }
+        }
+        if(!upserted)existing.push_back(r);
+        history=existing;rec=r;
+        return writeSettlementJournal(path,history);
     }
     bool commit(){
         if(rec.state!=SettlementRecord::Prepared&&rec.state!=SettlementRecord::Applied&&rec.state!=SettlementRecord::Committed)
