@@ -12,3 +12,6 @@ clang++ "${flags[@]}" test_devices.cpp private/stage.o private/topology.o privat
 clang++ "${flags[@]}" test_rules.cpp private/stage.o private/topology.o private/floors.o -o private/rules
 private/devices
 private/rules
+
+clang++ "${flags[@]}" test_paint.cpp private/stage.o -o private/paint
+private/paint

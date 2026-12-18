@@ -320,6 +320,20 @@ public final class Game extends Activity implements GLSurfaceView.Renderer,Chore
         }
     }
 
+    private static boolean appliedKey(String history,String key){
+        if(history==null||history.isEmpty()||key==null||key.isEmpty())return false;
+        for(String item:history.split("\\|")){
+            if(item.equals(key))return true;
+            // RC2 stored session/digest/ticks/stage. Only a full four-field
+            // key is eligible for migration, and only at a field boundary.
+            if(item.matches("[0-9]+/[0-9]+/[0-9]+/[0-9]+")&&key.startsWith(item+"/"))return true;
+        }
+        return false;
+    }
+    private static String appendAppliedKey(String history,String key){
+        // Keep IDs as long as the corresponding native journals are recoverable.
+        return history.isEmpty()?key:history+"|"+key;
+    }
     private int recordAt(int chapter,int ticks,int kills,int opened,int mask,boolean test,boolean hard,String key,String pouch){
         if(ticks<1||ticks>108000)throw new IllegalArgumentException("invalid ticks: "+ticks);
         if(kills<0)throw new IllegalArgumentException("invalid kills: "+kills);
@@ -327,10 +341,16 @@ public final class Game extends Activity implements GLSurfaceView.Renderer,Chore
         if(chapter<0||chapter>10)return -1;
         try{
             android.content.SharedPreferences sp=slot(test,hard);
+            java.util.Map<String,?> prefs=sp.getAll();
             boolean knownKey=key!=null&&!key.isEmpty();
-            if(knownKey&&key.equals(sp.getAll().get("settlement_key"))){
-                // Already applied in a previous attempt; never merge the pouch
-                // again, only ensure the chapter clear flag is visible.
+            String applied="";
+            Object stored=prefs.get("settlement_keys");
+            if(stored instanceof String)applied=(String)stored;
+            Object legacy=prefs.get("settlement_key");
+            if(applied.isEmpty()&&legacy instanceof String)applied=(String)legacy;
+            if(knownKey&&appliedKey(applied,key)){
+                // Already applied in a previous attempt/game; never merge the
+                // pouch again, only ensure the chapter clear flag is visible.
                 android.content.SharedPreferences record=getSharedPreferences(
                     (test?"qa23_campaign":"campaign")+(hard?"_hard":"")+roomSuffix,MODE_PRIVATE);
                 if(!Integer.valueOf(1).equals(record.getAll().get("clear_"+chapter))){
@@ -347,7 +367,12 @@ public final class Game extends Activity implements GLSurfaceView.Renderer,Chore
             editor.putInt("best",best);editor.putInt("last",ticks);
             editor.putInt("kills",kills);editor.putInt("chests",opened);editor.putInt("loot",mask);
             if(pouch!=null)editor.putString("pouch",pouch);
-            if(knownKey)editor.putString("settlement_key",key);
+            if(knownKey){
+                // Keep every applied completion key, not only the latest, so
+                // consecutive games and old-ledger retries stay idempotent.
+                editor.putString("settlement_keys",appendAppliedKey(applied,key));
+                editor.putString("settlement_key",key);
+            }
             if(!editor.commit())return -1;
             if(pouch!=null&&!pouch.equals(sp.getAll().get("pouch")))return -1;
             android.content.SharedPreferences record=getSharedPreferences(
@@ -642,7 +667,7 @@ public final class Game extends Activity implements GLSurfaceView.Renderer,Chore
             new String[]{"2 人房间","3 人房间","4 人房间","5 人房间","6 人房间"}));
         panel.addView(seats);
         android.widget.CheckBox recovery=new android.widget.CheckBox(this);
-        recovery.setText("恢复上一局结算");
+        recovery.setText("恢复未领取的结算");
         panel.addView(recovery);
         android.widget.TextView hint=new android.widget.TextView(this);
         hint.setTextSize(15);hint.setPadding(0,dp(5),0,dp(4));panel.addView(hint);
@@ -670,7 +695,7 @@ public final class Game extends Activity implements GLSurfaceView.Renderer,Chore
             boolean hosting=host.isChecked();
             hint.setText(hosting?"本机  "+address+"\n使用当前章节、难度和装备。请把 IP 和房间码告诉同一 Wi-Fi 的队友。"
                                 :"使用当前装备加入。章节和难度由房主选择。");
-            if(recovery.isChecked())hint.setText(hosting?"本机  "+address+"，把新房间码告诉上局队友，等待 60 秒。":"使用上局房主的 IP 和新房间码，仅补领已确认的结算。");
+            if(recovery.isChecked())hint.setText(hosting?"本机  "+address+"，把新房间码告诉上局队友，等待 60 秒。":"使用原房主的 IP 和新房间码，仅补领已确认的结算。");
             seats.setVisibility(hosting&&!recovery.isChecked()?View.VISIBLE:View.GONE);
             ip.setVisibility(hosting?View.GONE:View.VISIBLE);
             code.setText(hosting?generated:"");code.setError(null);ip.setError(null);
