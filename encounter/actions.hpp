@@ -1,7 +1,9 @@
 #pragma once
 #include "shared.hpp"
 #include <cstdint>
+#include <iterator>
 namespace raid23 {
+struct ActionStep;
 // Data-driven action descriptors shared by the generic-boss executor.
 // Each descriptor keeps the original selection action/event id, the original
 // animation handler/sequence recovered from the TU2 bodies, and the source
@@ -16,7 +18,28 @@ struct ActionDesc {
     int visual;      // imported catalog clip offset within the form (0..2)
     Shot shot;       // projectile descriptor fired at the event tick
     int burst;
+    const ActionStep* follow=nullptr;
+    int followCount=0;
 };
+// Follow-up OPD sequences of the original asyu handler chain. Handlers call
+// sub_82261F40(seq, layer) at entry and then branch to the next handler in
+// their timer tail; ticks are the p_asyu.opd sequence totals (same source as
+// the initial segment). `anim` is the OPD sequence base (anim/anim+1 pair).
+struct ActionStep {
+    int anim,ticks,trigger;
+};
+// (ActionStep defined here; forward declaration above keeps ActionDesc first.)
+inline constexpr ActionStep asyuFollow0[]={{8,22,-1}};                         // 0x822624B8 -> 0x822625D0
+inline constexpr ActionStep asyuFollow5[]={{10,55,-1}};                        // 0x82262A30 second sub_82261F40
+inline constexpr ActionStep asyuFollow6[]={{20,48,-1},{22,5,-1},{10,55,-1}};   // 0x82262B50..0x82263690
+inline constexpr ActionStep asyuFollow7[]={{26,23,-1},{28,12,-1}};             // 0x82263F08 -> 0x82263FD0
+inline constexpr ActionStep asyuFollow8[]={{42,43,-1}};                        // 0x82264850 -> 0x822648F8
+inline constexpr ActionStep asyuFollow9[]={{48,19,-1},{50,25,-1},{52,8,-1},{54,17,-1}}; // 0x82264BE0..0x82264F50
+inline constexpr int actionTotalTicks(const ActionDesc& d){
+    int total=d.ticks;
+    for(int i=0;i<d.followCount;++i)total+=d.follow[i].ticks;
+    return total;
+}
 
 // asyu: handler addresses in AsyuSelection dispatch animation through
 // sub_82261F40(obj, sequence, 1) using p_asyu.opd sequences 6/7, 10/11,
@@ -24,15 +47,15 @@ struct ActionDesc {
 // sequence totals. Attack handler overrides keep the imported attack visuals;
 // the launch tick follows the original hit window of the chain sequence.
 inline constexpr ActionDesc asyuActions[]={
-    {0,0, 6,54,-1,0,Shot::Return,3},
+    {0,0, 6,54,-1,0,Shot::Return,3,asyuFollow0,std::size(asyuFollow0)},
     {2,2,10,55,-1,0,Shot::Return,3},
     {3,3,10,55,-1,0,Shot::Return,3},
     {0,4,12,78, 9,1,Shot::Return,3}, // close override (+62564)
-    {0,5,14,35, 0,2,Shot::Fan,3},    // behind override (+62568)
-    {6,6,18,56, 9,1,Shot::Return,3},
-    {7,7,24,38, 9,1,Shot::Return,3},
-    {8,8,40,41, 9,1,Shot::Return,3},
-    {9,9,46,27, 0,2,Shot::Fan,3},
+    {0,5,14,35, 0,2,Shot::Fan,3,asyuFollow5,std::size(asyuFollow5)}, // behind override (+62568)
+    {6,6,18,56, 9,1,Shot::Return,3,asyuFollow6,std::size(asyuFollow6)},
+    {7,7,24,38, 9,1,Shot::Return,3,asyuFollow7,std::size(asyuFollow7)},
+    {8,8,40,41, 9,1,Shot::Return,3,asyuFollow8,std::size(asyuFollow8)},
+    {9,9,46,27, 0,2,Shot::Fan,3,asyuFollow9,std::size(asyuFollow9)},
 };
 inline const ActionDesc* asyuDescForHandler(int handler){
     for(const auto& d:asyuActions)if(d.handler==handler)return &d;

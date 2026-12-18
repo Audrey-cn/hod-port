@@ -77,17 +77,18 @@ int handler_id(std::uint32_t queued){
 // Handler -> first OPD animation sequence and frame count from the original
 // TU2 handlers (sub_82261F40) + p_asyu.opd sequence table.
 int asyu_ticks(int handler){
-    switch(handler){
-    case 0:return 54;   // anim 6/7
-    case 2:case 3:return 55; // anim 10/11
-    case 4:return 78;   // anim 12/13
-    case 5:return 35;   // anim 14/15
-    case 6:return 56;   // anim 18/19
-    case 7:return 38;   // anim 24/25
-    case 8:return 41;   // anim 40/41
-    case 9:return 27;   // anim 46/47
-    default:return -1;
-    }
+    const auto* desc=asyuDescForHandler(handler);
+    return desc?actionTotalTicks(*desc):-1;
+}
+// Follow-up OPD segment bases and lengths from the original handler chain.
+struct Seg {int anim,ticks;};
+int asyu_segments(int handler,Seg out[16]){
+    const auto* desc=asyuDescForHandler(handler);
+    if(!desc)return 0;
+    int n=0;
+    out[n++]={desc->anim,desc->ticks};
+    for(int i=0;i<desc->followCount&&n<16;++i)out[n++]={desc->follow[i].anim,desc->follow[i].ticks};
+    return n;
 }
 void checkAsyu(const Terrain& map){
     Encounter e(6,map,false);
@@ -128,6 +129,22 @@ void checkAsyu(const Terrain& map){
                      <<" stateTime="<<e.time<<"\n";
             CHECK(false);
         }
+        // Walk the real encounter through every follow-up segment: state must
+        // remain Casting (vulnerable), deadline unchanged, and anim advance at
+        // the exact original sequence total.
+        Seg segs[16]; int segCount=asyu_segments(handler,segs);
+        CHECK(segCount>=1);
+        int walked=0;
+        for(int s=0;s<segCount;++s){
+            for(int k=0;k<segs[s].ticks;++k){
+                CHECK(e.state==State::Casting);
+                CHECK(e.anim==segs[s].anim);
+                CHECK(e.deadline-e.time==expectedTicks-walked);
+                e.tick(map,p.x,p.y);
+                ++walked;
+            }
+        }
+        CHECK(e.state==State::Recover);
         state=d.action;
         // Let the cast finish and return to Waiting.
         guard=0;
@@ -136,6 +153,44 @@ void checkAsyu(const Terrain& map){
         ++decisions;
     }
     CHECK(decisions==3);
+}
+
+// Exercise every multi-segment asyu action descriptor through the production
+// executor. The old R3 descriptor ended at the first OPD sequence, so each
+// follow-up segment is a same-input counterexample against the previous code.
+void checkAsyuChains(const Terrain& map){
+    int checked=0;
+    for(const auto& d:asyuActions){
+        if(!d.followCount)continue;
+        Encounter e(6,map,false);
+        auto points=standing(map,e.room);
+        CHECK(!points.empty());
+        Point p=points[0];
+        for(int i=0;i<4;++i)e.tick(map,p.x,p.y);
+        e.startAction(map,d,d.action,p.x,p.y);
+        int total=actionTotalTicks(d);
+        if(e.castTicks!=total || e.deadline-e.time!=total){
+            std::cerr<<"asyu chain hr="<<d.handler<<" total="<<total
+                     <<" encounter ticks="<<e.castTicks<<"\n";
+            CHECK(false);
+        }
+        int seg=0,segStart=0;
+        for(int k=0;k<total;++k){
+            int len=seg==0?d.ticks:d.follow[seg-1].ticks;
+            while(k>=segStart+len){
+                segStart+=len;++seg;
+                len=seg==0?d.ticks:d.follow[seg-1].ticks;
+            }
+            CHECK(e.state==State::Casting);
+            CHECK(e.anim==(seg==0?d.anim:d.follow[seg-1].anim));
+            CHECK(e.deadline-e.time==total-k);
+            e.tick(map,p.x,p.y);
+        }
+        CHECK(e.state==State::Recover);
+        ++checked;
+    }
+    CHECK(checked==6);
+    std::cout<<"PASS asyu follow chains actions=6\n";
 }
 
 void checkPuppet(const Terrain& map){
@@ -188,7 +243,7 @@ int main(int argc,char**argv){
             Terrain map(load(prefix+"_hit.hit2"));
             CHECK(map.valid() && map.width()==worlds[stage].w && map.height()==worlds[stage].h);
             if(stage==1)checkPuppet(map);
-            else checkAsyu(map);
+            else {checkAsyu(map);checkAsyuChains(map);}
         }
         // sub_822B5D48 constants: 20..110 accepted, initial best 120, slot index.
         using C=PuppetSelection::Candidate;
