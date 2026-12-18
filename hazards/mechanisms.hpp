@@ -149,18 +149,21 @@ struct PlateDrive {
     }
 };
 struct Object;
-// 8239FCD8 + 8239FF40 + 823A03A8: original swinging blade.  The SET fields
-// are extent, amplitude degrees, period seconds and initial phase in radians
-// (the 8239FCD8 loader scales radians by 0.017453293 and uses 2*pi/period as
-// the phase rate).  Position is advanced in the original order:
-// phase += rate*dt; phase -= trunc(phase/(2*pi))*2*pi;
-// swing = sin(phase)*amplitudeDeg*pi/180; point = pivot + length*(sin, cos).
+// 8239FCD8 + 8239FF40 + 823A03A8: furiko (pendulum blade).  The loader reads
+// SET word0 = type (0..4), word4 = optional explicit length (0 selects the
+// TU2 length table {96,160,224,288,224}), float8 amplitude degrees, float12
+// period seconds and float16 initial phase in radians.  Position advances in
+// the original order: phase += (2*pi/period)*dt;
+// phase -= trunc(phase/(2*pi))*2*pi; swing = sin(phase)*amplitudeDeg*pi/180;
+// endpoint = pivot + length*(sin(swing), sin(swing+pi/2)).
 struct BladeDrive {
     static constexpr float pi=3.14159265358979323846f;
     static constexpr float twoPi=6.2831854820251465f;      // TU2 0x821df6c0
     static constexpr float invTwoPi=0.15915493667125702f;  // TU2 0x821df6bc
     static constexpr float deg2rad=0.01745329238474369f;   // TU2 0x821df6a4
     static constexpr float halfPi=1.5707963705062866f;     // TU2 0x821df718
+    static constexpr int lengthTable[5]={96,160,224,288,224}; // TU2 0x821d5f9c
+    static float deg(){return 0.01745329238474369f;}       // TU2 0x821df6a4
     static float wrap(float p){
         float scaled=p*invTwoPi;
         int64_t q=static_cast<int64_t>(scaled); // fctid/fcfid as emitted by ReX
@@ -169,36 +172,97 @@ struct BladeDrive {
     static float phaseAt(const Object& a,int tick);
     static std::pair<float,float> endpoint(const Object& a,int tick);
 };
+// 823A0A20 + 823A0D68: guillotine (章九/章四 swinging blade class; distinct
+// from furiko above).  SET word0=subtype, word4=length, float8=amplitude
+// degrees, float12=phase fraction in [-1,1] (initial angle = fraction*pi/2),
+// float16=signed period seconds.  The update advances the phase by 2*pi/period
+// per second, wraps with trunc, stores sin(phase)*amplitude as the swing
+// angle and fires the 259 cue when |swing| drops below the TU2 5 degree
+// threshold 0x821d5fbc (0.08726646) while sweeping toward the centre.
+struct GuillotineDrive {
+    static constexpr float pi=3.14159265358979323846f;
+    static constexpr float twoPi=6.2831854820251465f;
+    static constexpr float invTwoPi=0.15915493667125702f;
+    static constexpr float halfPi=1.5707963705062866f;
+    static constexpr float deg2rad=0.01745329238474369f;
+    static constexpr float strikeThreshold=0.0872664600610733f; // TU2 0x821d5fbc (5 deg)
+    static constexpr float dt=1.f/60;
+    static float wrap(float p){
+        float scaled=p*invTwoPi;
+        int64_t q=static_cast<int64_t>(scaled);
+        return std::fma(-float(q),twoPi,p);
+    }
+    static void configure(Object& a);
+    static void ensure(const Object& a,int tick);
+    static std::pair<float,float> endpoint(const Object& a,int tick);
+    // 823A1690 produces three axis-aligned boxes around the blade tip in
+    // original coordinates: center R(0, len+36) half 10, plus R(+-18,
+    // len+32) half 5, with R(u,v)=(u*cos+v*sin, -u*sin+v*cos).
+    struct Box {float x1,y1,x2,y2;};
+    static std::array<Box,3> boxes(const Object& a,int tick);
+};
+// 8239D2B8 shared ceiling trap state machine (ceilingEgypt subtype 0,
+// ceilingGuillotine/ceilingPocky subtype 1).  Original constants: fall
+// acceleration 800 px/s^2 (0x821d64c4), retract speed 80 px/s (0x821d64d0),
+// floor hold 1.5 s (0x821c67c8), post-retract wait 1.0 s (0x82102fdc).
+// Subtype 0 arms only on switch 521/522=on while byte325 is clear; subtype 1
+// auto-arms after float4 delay seconds and repeats after the full cycle.
+struct CeilingDrive {
+    static constexpr float gravity=800.f;   // TU2 0x821d64c4
+    static constexpr float retract=80.f;    // TU2 0x821d64d0
+    static constexpr float hold=1.5f;       // TU2 0x821c67c8
+    static constexpr float postWait=1.0f;   // TU2 0x82102fdc
+    static constexpr float dt=1.f/60;
+    enum State:int {Idle=2,Falling=3,Bounce=4,Hold=5,Retract=6,Post=7};
+    static int anchor(const Object& a);
+    static void arm(Object& a);
+    static void advance(Object& a,float limit);
+    // 8239DF68/8239ECD8/8239F308 hit boxes in world space, including the
+    // loader anchor (+32 Egypt, +40 Guillotine, +0 Pocky) and fall offset.
+    struct Box {float x1,y1,x2,y2;};
+    static Box box(const Object& a);
+};
 // footBreakFloor frames from bbrock00..02 action 0: four 6-tick intact
-// frames (24 ticks) then the 6-tick debris frame.  Support drops at tick 24;
-// the current port keeps the original 180-tick respawn spacing.
+// frames (24 ticks) then the 6-tick debris frame.  The original 82391D58
+// state machine ends in state 4 (hidden, collision disabled) and has no
+// internal respawn timer; reset happens when the room/stage rebuilds props.
 struct CrumbleDrive {
     static constexpr int frameTicks=6, frames=5, intactFrames=4;
-    static constexpr int breakAge=frameTicks*intactFrames; // 24
-    static constexpr int debrisAge=breakAge+frameTicks;    // 30
-    static constexpr int respawnAge=180;
-    static bool solid(int start,int tick){
-        if(start<0)return true;
-        int age=tick-start;
-        return age<breakAge||age>=respawnAge;
+    static constexpr int breakAge=frameTicks*intactFrames; // 24 animation ticks
+    static constexpr int debrisAge=frameTicks;
+    // 823D3330 target uses TU2 frame duration 0x821d4848 (0.0166833512 s);
+    // 82391D58 state 2 advances the bbrock model by min(contactCount,4)*0.25
+    // animation ticks per dt (dt=1/60).  Crossing the 24-tick animation takes
+    // 97 single-seat contact ticks, 49 two-seat ticks or 25 four-seat ticks
+    // because the target is 24*0.016683351 s, not 24 exact 1/60 ticks.
+    static constexpr float tickDuration=0.01668335124850273f; // TU2 0x821d4848
+    static constexpr float breakTime=float(breakAge)*tickDuration;
+    static bool solid(int start,int tick){ (void)tick; return start<0; }
+    static int crackFrame(float seconds){
+        float ticks=seconds/tickDuration;
+        if(ticks>=float(breakAge))return intactFrames-1;
+        return std::clamp(int(ticks/frameTicks),0,intactFrames-1);
     }
-    static int frame(int start,int tick){
-        if(start<0||tick-start>=respawnAge)return 0;
+    static int debrisFrame(int start,int tick){
+        if(start<0)return -1;
         int age=tick-start;
-        if(age<breakAge)return std::clamp(age/frameTicks,0,intactFrames-1);
-        if(age<debrisAge)return frames-1;
-        return -1; // OPD action finished; tile is gone until respawnAge.
+        return age>=0&&age<frameTicks?frames-1:-1;
+    }
+    // Compatibility accessor for the break timeline (start is the debris start).
+    static int frame(int start,int tick){
+        if(start<0)return 0;
+        return debrisFrame(start,tick);
     }
     static bool debris(int start,int tick){
         if(start<0)return false;
         int age=tick-start;
-        return age>=breakAge&&age<debrisAge;
+        return age>=0&&age<frameTicks;
     }
     // Shared ballistic offset for the six-tick debris frame (same gravity step
     // the player integrates: +0.235 per tick).
     static float debrisDrop(int start,int tick){
         if(!debris(start,tick))return 0;
-        float n=float((tick-start)-breakAge);
+        float n=float(tick-start);
         return 0.235f*(n*(n+1.f)*0.5f);
     }
 };
@@ -218,6 +282,17 @@ struct Object {
     bool initial=false, child=false;
     mutable int bladeTick=-1;
     mutable float bladePhase=0;
+    // 823A0A20/823A0D68 guillotine state (derived from SET fields and ticks).
+    float gRate=0;
+    mutable float gAngle=0, gPhase=0, gPrev=0;
+    mutable int gTick=-1;
+    // 8239D2B8 ceiling trap shared state (world tick, never per seat).
+    float ceilDelay=0, ceilTimer=0, ceilVel=0, ceilPos=0, ceilLimit=-1;
+    int ceilState=CeilingDrive::Idle;
+    bool ceilArmed=false, ceilLatch=false;
+    // 82391D58 state 2 contact-driven bbrock animation (per logic tick).
+    float crumbleTime=0;
+    int crumbleContactTick=-1, crumbleContacts=0;
     bool door()const{return kind==Kind::Gate&&!subtype;}
     int origin()const{return int(kind==Kind::Horizontal?x:y);}
     void advance(int tick){drive.advance(tick,door(),speed,origin(),travel,kind==Kind::Horizontal);}
@@ -239,6 +314,106 @@ inline std::pair<float,float> BladeDrive::endpoint(const Object& a,int tick){
     float swing=std::sin(phase)*amp;
     return {std::fma(std::sin(swing),float(a.extent),a.x),
             std::fma(std::sin(swing+halfPi),float(a.extent),a.y)};
+}
+inline void GuillotineDrive::configure(Object& a){
+    float amp=a.amplitude*deg2rad;
+    float p0=(a.phase>=-1.f&&a.phase<=1.f)?a.phase*halfPi:0.f;
+    a.gRate=(a.speed!=0.f&&std::isfinite(a.speed)&&amp>0.f)?twoPi/a.speed:0.f;
+    a.gPhase=wrap(p0);
+    a.gAngle=std::sin(a.gPhase)*amp;
+    a.gPrev=a.gAngle;
+    a.gTick=0;
+}
+inline void GuillotineDrive::ensure(const Object& a,int tick){
+    float amp=a.amplitude*deg2rad;
+    if(a.gTick<0||tick<a.gTick){
+        float p0=(a.phase>=-1.f&&a.phase<=1.f)?a.phase*halfPi:0.f;
+        a.gPhase=wrap(p0);a.gAngle=std::sin(a.gPhase)*amp;
+        a.gPrev=a.gAngle;a.gTick=0;
+    }
+    while(a.gTick<tick){
+        a.gPrev=a.gAngle;
+        a.gPhase=wrap(std::fma(a.gRate,dt,a.gPhase));
+        a.gAngle=std::sin(a.gPhase)*amp;
+        ++a.gTick;
+    }
+}
+inline std::pair<float,float> GuillotineDrive::endpoint(const Object& a,int tick){
+    ensure(a,tick);
+    float swing=a.gAngle;
+    return {std::fma(std::sin(swing),float(a.extent),a.x),
+            std::fma(std::sin(swing+halfPi),float(a.extent),a.y)};
+}
+inline std::array<GuillotineDrive::Box,3> GuillotineDrive::boxes(const Object& a,int tick){
+    ensure(a,tick);
+    float c=std::cos(a.gAngle),s=std::sin(a.gAngle),len=float(a.extent);
+    auto center=[&](float u,float v){return std::pair<float,float>{
+        std::fma(u,c,std::fma(v,s,a.x)),std::fma(-u,s,std::fma(v,c,a.y))};};
+    auto square=[&](std::pair<float,float> p,float h)->Box{
+        return {p.first-h,p.second-h,p.first+h,p.second+h};};
+    return {square(center(-18.f,len+32.f),5.f),
+            square(center(0.f,len+36.f),10.f),
+            square(center(18.f,len+32.f),5.f)};
+}
+inline void CeilingDrive::arm(Object& a){a.ceilArmed=true;}
+inline int CeilingDrive::anchor(const Object& a){
+    if(a.kind==Kind::FallingCeiling)return 32; // 8239E078
+    if(a.kind==Kind::CeilingBlade)return 40;    // 8239EE30
+    return 0;                                   // 825F4168 via pocky vtable
+}
+inline CeilingDrive::Box CeilingDrive::box(const Object& a){
+    float bx=a.x,by=a.y+float(anchor(a))+a.ceilPos;
+    if(a.kind==Kind::FallingCeiling)return {bx-48.f,by-24.f,bx+48.f,by+4.f};
+    if(a.kind==Kind::CeilingBlade)return {bx-9.f,by-24.f,bx+9.f,by+4.f};
+    return {bx-8.f,by-64.f,bx+8.f,by};
+}
+inline void CeilingDrive::advance(Object& a,float limit){
+    if(limit<0.f)limit=a.ceilLimit>=0.f?a.ceilLimit:144.f;
+    a.ceilLimit=limit;
+    switch(a.ceilState){
+    case Idle:
+        if(a.ceilDelay>0.f){
+            a.ceilTimer+=dt;
+            if(a.ceilTimer>=a.ceilDelay){
+                a.ceilTimer=0;a.ceilState=Falling;a.ceilVel=0;a.ceilPos=0;a.ceilLatch=true;
+            }
+        }else if(a.ceilArmed){
+            a.ceilArmed=false;a.ceilTimer=0;a.ceilState=Falling;a.ceilVel=0;a.ceilPos=0;a.ceilLatch=true;
+        }
+        break;
+    case Falling:
+        a.ceilVel=std::fma(dt,gravity,a.ceilVel);
+        a.ceilPos=std::fma(a.ceilVel,dt,a.ceilPos);
+        if(a.ceilPos>a.ceilLimit){
+            a.ceilPos=a.ceilLimit;a.ceilTimer=0;a.ceilState=Bounce;
+            // 8239D690 returns f1=0.5; state3 negates the impact velocity
+            // by that restitution factor: +276 = -(0.5 * velocity).
+            a.ceilVel=-0.5f*a.ceilVel;
+        }
+        break;
+    case Bounce:
+        a.ceilVel=std::fma(dt,gravity,a.ceilVel);
+        a.ceilPos=std::fma(a.ceilVel,dt,a.ceilPos);
+        if(a.ceilVel>0.f&&a.ceilPos>a.ceilLimit){
+            a.ceilPos=a.ceilLimit;a.ceilTimer=0;a.ceilState=Hold;
+        }
+        break;
+    case Hold:
+        a.ceilTimer+=dt;
+        if(a.ceilTimer>=hold){a.ceilTimer=0;a.ceilPos=a.ceilLimit;a.ceilVel=0;a.ceilState=Retract;}
+        break;
+    case Retract:
+        a.ceilPos=std::fma(-dt,retract,a.ceilPos);
+        if(a.ceilPos<=0.f){
+            a.ceilPos=0;a.ceilLatch=false;a.ceilArmed=false;a.ceilTimer=0;a.ceilState=Post;
+            if(a.ceilDelay<=0.f)a.start=-1;
+        }
+        break;
+    case Post:
+        a.ceilTimer+=dt;
+        if(a.ceilTimer>=postWait){a.ceilTimer=0;a.ceilState=Idle;}
+        break;
+    }
 }
 struct Mechanisms {
     std::vector<Object> list;
@@ -317,14 +492,23 @@ struct Mechanisms {
                 o.targetX=wall.x;o.targetY=wall.y;
                 o.subtype=word(4);
             }else if(n=="guillotine"){
-                auto& o=add(Kind::SwingBlade);o.extent=std::clamp(word(4),0,384);
-                o.amplitude=real(8);   // amplitude in degrees
-                o.speed=real(12);      // period (seconds, sign gives direction)
-                o.phase=real(16);      // initial phase in radians
+                // 823A0A20/823A0D68 (distinct from 8239FCD8 furiko):
+                // word0 subtype, word4 length, float8 amplitude deg,
+                // float12 phase fraction [-1,1], float16 signed period.
+                auto& o=add(Kind::SwingBlade);
+                o.extent=std::clamp(word(4),0,4096);
+                o.amplitude=real(8);
+                o.phase=real(12);
+                o.speed=real(16);
+                GuillotineDrive::configure(o);
             }else if(n=="ceilingGuillotine"||n=="ceilingPocky"){
                 auto& o=add(n=="ceilingGuillotine"?Kind::CeilingBlade:Kind::CeilingSpike);
-                o.speed=real(4);
-            }else if(n=="+ceilingEgypt")add(Kind::FallingCeiling);
+                o.subtype=o.type;      // SET word0 (1 = auto timer)
+                o.ceilDelay=real(4);   // subtype 1 arming delay seconds
+            }else if(n=="+ceilingEgypt"){
+                auto& o=add(Kind::FallingCeiling);
+                o.subtype=o.type;      // 0 = waits for switch 521/522=on
+            }
             else if(n=="ironMaiden")add(Kind::Maiden).subtype=word(4);
             else if(n=="chandelier")add(Kind::Lamp);
             else if(n=="clockHand")add(Kind::Hand);
@@ -346,7 +530,14 @@ struct Mechanisms {
             else if(n=="warpMirror"){
                 auto& o=add(Kind::Mirror);o.targetX=word(0);o.targetY=word(4);
             }else if(n=="furiko"){
-                auto& o=add(Kind::Pendulum);o.speed=real(12);o.amplitude=real(8);
+                // 8239FCD8/8239FF40: tabulated length when float4 is zero.
+                auto& o=add(Kind::Pendulum);
+                int explicitLength=word(4);
+                o.extent=explicitLength?explicitLength:
+                    (unsigned(o.type)<5?BladeDrive::lengthTable[unsigned(o.type)]:96);
+                o.amplitude=real(8);
+                o.speed=real(12);
+                o.phase=real(16);
             }else if(n=="firePillar"||n=="+firePillar"){
                 auto& o=add(Kind::Fire);
                 o.targetX=int(pillars.size());
@@ -385,20 +576,29 @@ struct Mechanisms {
     }
     static float angle(const Object& a,int ticks){
         constexpr float rad=3.14159265f/180;
-        if(a.kind==Kind::Pendulum)return a.amplitude*rad*std::cos(ticks*(6.2831853f/(60*a.speed)));
+        if(a.kind==Kind::Pendulum)
+            return std::sin(BladeDrive::phaseAt(a,ticks))*a.amplitude*BladeDrive::deg2rad;
         if(a.kind==Kind::Bell){
             int dt=ticks-a.start;
             return a.start<0||dt>60?0:std::sin(dt*.29f)*(60-dt)*.003f;
         }
         return ticks*a.speed*rad/6;
     }
-    static float length(const Object& a){return a.type==4?224.f:96.f+64.f*a.type;}
+    static float length(const Object& a){return float(a.extent);}
     bool strikes(const Object& a,int tick,float x,float y,int top=36,int height=36)const{
         if(a.kind==Kind::Fire)return pillars[size_t(a.targetX)].hits(x,y,top,height);
-        if(a.kind==Kind::SwingBlade||a.kind==Kind::CeilingBlade||a.kind==Kind::CeilingSpike||a.kind==Kind::FallingCeiling){
-            auto [xx,yy]=bladeEnd(a,tick);
-            float w=a.kind==Kind::CeilingSpike?10:a.kind==Kind::FallingCeiling?52:22;
-            return std::abs(xx-x)<w && y>yy-36&&y<yy+30;
+        if(a.kind==Kind::CeilingBlade||a.kind==Kind::CeilingSpike||a.kind==Kind::FallingCeiling){
+            auto b=CeilingDrive::box(a);
+            return x+6>b.x1&&x-6<b.x2&&y-top+height>b.y1&&y-top<b.y2;
+        }
+        if(a.kind==Kind::SwingBlade){
+            // 823A1690 builds three axis-aligned hit boxes around the blade
+            // tip (main 20x20, two 10x10 side boxes); rotate their centers
+            // by the 823A0D68 swing angle.
+            for(auto& b:GuillotineDrive::boxes(a,tick)){
+                if(x+6>b.x1&&x-6<b.x2&&y-top+height>b.y1&&y-top<b.y2)return true;
+            }
+            return false;
         }
         if(a.kind==Kind::Maiden)return a.start>=0&&(tick-a.start)%150<20&&std::abs(a.x-x)<20&&std::abs(a.y-y)<32;
         if(a.kind==Kind::Rotor){
@@ -410,10 +610,13 @@ struct Mechanisms {
             }
         }
         if(a.kind!=Kind::Pendulum)return false;
-        float t=angle(a,tick);
-        float dx=x-a.x+length(a)*std::sin(t),dy=y-18-a.y-length(a)*std::cos(t);
-        float r=a.type>=3?33:21;
-        return dx*dx+dy*dy<r*r;
+        // 823A0480 builds the furiko collision square from the endpoint
+        // (+248/+252) and the TU2 table half size at 0x821d5f9c+4+type*6:
+        // 12 px for types 0..3, 25 px for type 4.
+        auto [ex,ey]=BladeDrive::endpoint(a,tick);
+        float half=a.type==4?25.f:12.f;
+        return x+6>ex-half&&x-6<ex+half&&
+               y-top+height>ey-half&&y-top<ey+half;
     }
     #include "devices.inc"
     int findHook(const Body& b) const{
