@@ -90,6 +90,9 @@ struct Encounter {
     int selected=0,handler=0,anim=0,castTicks=0,castTrigger=-1;
     Shot castShot=Shot::Aim;
     int castBurst=0;
+    // R4 follow-up OPD segments of the selected original action chain.
+    const ActionStep* followSegs=nullptr;
+    int followCount=0,followIndex=-1,castTriggerAbs=-1,segmentEnd=0;
     SelectStream selectStream;
     bool puppetGate=true;
     int puppetState=0,puppetCount=0,puppetPending=-1,puppetBucket=-1;
@@ -192,12 +195,24 @@ struct Encounter {
     void startAction(const topology19::Terrain& map,const ActionDesc& d,int selectedAction,float px,float py){
         selected=selectedAction;
         handler=d.handler;anim=d.anim;
-        castTicks=std::max(1,d.ticks);castTrigger=d.trigger;
+        castTicks=std::max(1,actionTotalTicks(d));castTrigger=d.trigger;
         castShot=d.shot;castBurst=d.burst;
+        followSegs=d.follow;followCount=d.followCount;followIndex=d.followCount?0:-1;
+        segmentEnd=time+std::max(1,d.ticks);
+        castTriggerAbs=castTrigger>=0?time+castTrigger:-1;
         state=State::Casting;age=0;action=form*3+d.visual;
         deadline=time+castTicks;signal={};
         focusX=px;focusY=py-18;
         if(castTrigger>=0 && signal.emit(time,castTrigger) && signal.consume(time))cast(map);
+    }
+    void advanceFollow(){
+        while(followIndex>=0 && followIndex<followCount){
+            const auto& s=followSegs[followIndex];
+            if(time<segmentEnd)return;
+            anim=s.anim;segmentEnd+=std::max(1,s.ticks);
+            ++followIndex;
+            if(followIndex>=followCount)followIndex=-1;
+        }
     }
     bool targetFound(const topology19::Terrain& map,float px,float py)const{
         return inRoom(map,px,py);
@@ -262,6 +277,7 @@ struct Encounter {
         if(legion()){regionTick(map,px,py);return;}
         if(origins()){originTick(px);return;}
         if(state==State::Casting){
+            if(time>=segmentEnd)advanceFollow();
             if(signal.consume(time))cast(map);
             if(time>=deadline)enter(State::Recover,24);
             return;
@@ -377,7 +393,8 @@ struct Encounter {
             }
         }
         // R3 selection/executor state (persistent stream + original actions).
-        for(int v:{selected,handler,anim,castTicks,castTrigger,int(castShot),castBurst,
+        for(int v:{selected,handler,anim,castTicks,castTrigger,castTriggerAbs,
+                   int(castShot),castBurst,followCount,followIndex,segmentEnd,
                    int(selectStream.ordinal),rotation})d.add(v);
         if(rule&&rule->selector==Selector::Puppet){
             for(int v:{puppetState,puppetCount,puppetPending,puppetBucket,int(puppetFlag62868),

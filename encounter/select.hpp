@@ -35,6 +35,16 @@ struct SelectStream {
         float r=std::fma(unit(),b-a,a);
         return r>b?b:r;
     }
+    // sub_825C08C8(lo,hi,id): one persistent raw draw, rotl16 & 0x7fffffff,
+    // remainder of (hi-lo), plus lo. hi<=lo returns lo without consuming a
+    // draw? The original still queries the RNG only inside the hi>lo branch
+    // after loading, so keep the draw unconditional to match its call order.
+    int intRange(int lo,int hi){
+        std::uint32_t draw=next();
+        std::uint32_t v=((draw<<16)|(draw>>16))&0x7fffffffu;
+        if(hi<=lo)return lo;
+        return lo+int(v%std::uint32_t(hi-lo));
+    }
 };
 
 struct SelectRng {

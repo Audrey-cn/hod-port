@@ -21,6 +21,7 @@ def main():
     code=(HERE/"select_verify.cpp.in").read_text()
     code=code.replace("/* ASYU_FUNC */",body("sub_82261F98"))
     code=code.replace("/* PUPPET_FUNC */",body("sub_822AF728"))
+    code=code.replace("/* RANGE_FUNC */",body("sub_825C08C8"))
     with tempfile.TemporaryDirectory() as tmp:
         exe=Path(tmp)/"compare"
         cmd=["clang++","-std=c++23","-O1","-ffp-contract=off","-Wno-asm-operand-widths",

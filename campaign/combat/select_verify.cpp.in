@@ -20,6 +20,7 @@ void __savegprlr_26(PPCContext&,uint8_t*){}
 void __restgprlr_26(PPCContext&,uint8_t*){}
 void __savegprlr_21(PPCContext&,uint8_t*){}
 void __restgprlr_21(PPCContext&,uint8_t*){}
+void ppc_trap(PPCContext&,uint8_t*,int){ std::abort(); }
 
 // ---- shared stub inputs for asyu sub_82261F98 ----
 int a_found=0,a_same=1,a_infront=1,a_targetfront=1;
@@ -88,6 +89,7 @@ struct PRng {
 #define REX_FUNC_PROLOGUE()
 /* ASYU_FUNC */
 /* PUPPET_FUNC */
+/* RANGE_FUNC */
 #include "probe_setup.hpp"
 static void c32(uint32_t a,float f){
     uint32_t v=std::bit_cast<uint32_t>(f);
@@ -327,6 +329,38 @@ int main(){
         R2 rr{roll}; auto o=raid23::PuppetSelection::step(in,1.f/60.f,rr);
         p_rng[0]=oldv;
         printf("counterexample puppet roll=0 hard=0 -> original event action=%d (alternation=1)\n",o.action);
+    }
+    // sub_825C08C8 integer range differential: persistent stream, rotl16 draw
+    // masked to 31 bits, remainder of (hi-lo). Covers hi<=lo (returns lo after
+    // consuming a draw) and sequential calls advancing the same stream.
+    {
+        struct RangeCase {int lo,hi;};
+        const RangeCase cases[]={{0,1000},{1,3},{-16,16},{5,5},{9,4},{0,2},{-100,100}};
+        const int calls=4; // matches a_rng[4] in this harness
+        int rcases=0;
+        for(auto rc:cases)for(unsigned key:{0u,1u,7u,12345u,0xdeadbeefu}){
+            setup(); std::fill(mem.begin(),mem.end(),0);
+            put<uint32_t>(a_rng_holder,a_rng_obj);
+            put<uint32_t>(a_rng_obj,a_rng_vt);
+            put<uint32_t>(a_rng_vt+16,2004u);
+            for(int k=0;k<calls;++k)a_rng[k]=uint32_t(reward23::splitmix64(key+k));
+            a_rng_n=calls;a_rng_i=0;
+            raid23::SelectStream model;model.key=key;
+            for(int k=0;k<calls;++k){
+                PPCContext ctx{};ctx.r1.u64=0xfe00;
+                ctx.r3.s64=rc.lo;ctx.r4.s64=rc.hi;ctx.r5.s64=0;
+                sub_825C08C8(ctx,nullptr);
+                int orig=int(ctx.r3.s32);
+                int expected=model.intRange(rc.lo,rc.hi);
+                if(orig!=expected){
+                    fprintf(stderr,"range mismatch key=%u lo=%d hi=%d k=%d: orig=%d model=%d\n",
+                        key,rc.lo,rc.hi,k,orig,expected);
+                    return 8;
+                }
+                ++rcases;
+            }
+        }
+        printf("PASS integer range grid=%d\n",rcases);
     }
     return 0;
 }

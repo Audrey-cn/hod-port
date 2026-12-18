@@ -275,14 +275,15 @@ void verifyBurst(Encounter& e,const Terrain& map,Point inside,Point out,int mode
     if(e.rule->selector==Selector::Puppet){
         const auto* desc=puppetDesc(e.selected);
         VERIFY(desc && desc->handler==e.handler && desc->anim==e.anim &&
-               desc->ticks==d && desc->trigger==trigger &&
+               actionTotalTicks(*desc)==d && desc->trigger==trigger &&
                desc->shot==kind && desc->burst==e.castBurst);
         VERIFY(seq/3==e.form && seq%3==desc->visual);
     }else if(e.rule->selector==Selector::Asyu){
         const auto* desc=asyuDescForHandler(e.handler);
-        VERIFY(desc && desc->anim==e.anim && desc->ticks==d &&
+        VERIFY(desc && desc->anim==e.anim && actionTotalTicks(*desc)==d &&
                desc->trigger==trigger && desc->shot==kind && desc->burst==e.castBurst);
         VERIFY(seq/3==e.form && seq%3==desc->visual);
+        VERIFY(e.followCount==desc->followCount && e.followIndex==(desc->followCount?0:-1));
     }else{
         VERIFY(seq==e.form*3+mode);
     }
@@ -291,6 +292,23 @@ void verifyBurst(Encounter& e,const Terrain& map,Point inside,Point out,int mode
 
     for(int k=0;k<d;++k){
         VERIFY(e.state==State::Casting && e.vulnerable() && e.age==k);
+        if(e.rule->selector==Selector::Asyu){
+            // Follow-up OPD segments advance `anim` at their exact source
+            // sequence total while keeping the common cast/interrupt rules.
+            int elapsed=0,seg=0;
+            const auto* desc=asyuDescForHandler(e.handler);
+            VERIFY(desc);
+            bool found=false;
+            for(seg=0;seg<=desc->followCount;++seg){
+                int len=seg==0?desc->ticks:desc->follow[seg-1].ticks;
+                if(k<elapsed+len){
+                    VERIFY(e.anim==(seg==0?desc->anim:desc->follow[seg-1].anim));
+                    found=true;break;
+                }
+                elapsed+=len;
+            }
+            VERIFY(found);
+        }
         VERIFY(e.signal.pending==(trigger>=0 && k<trigger));
         VERIFY(e.fired-prev==((trigger>=0 && k>=trigger)?expected:0));
         VERIFY(e.target().w>0 && e.target().h>0);
