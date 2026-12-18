@@ -1,0 +1,28 @@
+SDK 6214e23 checked 7 files
+codec=ok rejection=8/8 recording=ok rows=259 mask_conflict=atomic hash_window=128 six_slots=ok
+built shared-host
+peer mismatch rejected at tick 0
+stage=0 hard=0 players=6 shared=1 contested=0 steps=240 digest=ee1960f1297598e6 mp_spent_events=9 activations=9 sent=59 opened=47 loss=6 resends=9 rejected=12 replay=ok
+stage=0 hard=1 players=6 shared=1 contested=0 steps=240 digest=8ee92046d42e748d mp_spent_events=10 activations=10 sent=59 opened=47 loss=6 resends=9 rejected=12 replay=ok
+stage=1 hard=0 players=6 shared=1 contested=0 steps=240 digest=9020e31c7d301de2 mp_spent_events=8 activations=8 sent=59 opened=47 loss=6 resends=9 rejected=12 replay=ok
+stage=1 hard=1 players=6 shared=1 contested=0 steps=240 digest=6fcee5cdcc08fc0f mp_spent_events=7 activations=7 sent=59 opened=47 loss=6 resends=9 rejected=12 replay=ok
+stage=2 hard=0 players=6 shared=1 contested=0 steps=240 digest=79dc60755592b7f0 mp_spent_events=9 activations=9 sent=59 opened=47 loss=6 resends=9 rejected=12 replay=ok
+stage=2 hard=1 players=6 shared=1 contested=0 steps=240 digest=5fae3fa700d1329b mp_spent_events=9 activations=9 sent=59 opened=47 loss=6 resends=9 rejected=12 replay=ok
+stage=3 hard=0 players=6 shared=1 contested=0 steps=240 digest=2ac0cabf3231863b mp_spent_events=9 activations=9 sent=59 opened=47 loss=6 resends=9 rejected=12 replay=ok
+stage=3 hard=1 players=6 shared=1 contested=0 steps=240 digest=e0863aa9221fa91b mp_spent_events=6 activations=6 sent=59 opened=47 loss=6 resends=9 rejected=12 replay=ok
+stage=4 hard=0 players=6 shared=1 contested=0 steps=240 digest=f0b93a4998711e6 mp_spent_events=9 activations=9 sent=59 opened=47 loss=6 resends=9 rejected=12 replay=ok
+stage=4 hard=1 players=6 shared=1 contested=0 steps=240 digest=ae7538b24be7fc5e mp_spent_events=10 activations=10 sent=59 opened=47 loss=6 resends=9 rejected=12 replay=ok
+stage=5 hard=0 players=6 shared=1 contested=0 steps=240 digest=e20fcd58fbaaff78 mp_spent_events=9 activations=9 sent=59 opened=47 loss=6 resends=9 rejected=12 replay=ok
+stage=5 hard=1 players=6 shared=1 contested=0 steps=240 digest=bbd185c645281bbd mp_spent_events=11 activations=11 sent=61 opened=49 loss=6 resends=11 rejected=12 replay=ok
+stage=6 hard=0 players=6 shared=1 contested=0 steps=240 digest=e10448aaea99b2df mp_spent_events=10 activations=10 sent=59 opened=47 loss=6 resends=9 rejected=12 replay=ok
+stage=6 hard=1 players=6 shared=1 contested=0 steps=240 digest=8a0fe3e9496b2d57 mp_spent_events=9 activations=9 sent=59 opened=47 loss=6 resends=9 rejected=12 replay=ok
+stage=7 hard=0 players=6 shared=1 contested=0 steps=240 digest=b0a847a087bd678d mp_spent_events=7 activations=7 sent=59 opened=47 loss=6 resends=9 rejected=12 replay=ok
+stage=7 hard=1 players=6 shared=1 contested=0 steps=240 digest=9a8b26c83b36fda9 mp_spent_events=8 activations=8 sent=59 opened=47 loss=6 resends=9 rejected=12 replay=ok
+stage=8 hard=0 players=6 shared=1 contested=0 steps=240 digest=4ab95aef83cf28a4 mp_spent_events=10 activations=10 sent=59 opened=47 loss=6 resends=9 rejected=12 replay=ok
+stage=8 hard=1 players=6 shared=1 contested=0 steps=240 digest=6aad1b3e5c779b1b mp_spent_events=9 activations=9 sent=59 opened=47 loss=6 resends=9 rejected=12 replay=ok
+stage=9 hard=0 players=6 shared=1 contested=0 steps=240 digest=15165f99733dc686 mp_spent_events=11 activations=11 sent=59 opened=47 loss=6 resends=9 rejected=12 replay=ok
+stage=9 hard=1 players=6 shared=1 contested=0 steps=240 digest=8b451cd14031f371 mp_spent_events=9 activations=9 sent=59 opened=47 loss=6 resends=9 rejected=12 replay=ok
+stage=10 hard=0 players=6 shared=1 contested=0 steps=240 digest=b6bbafdbdfee7bc2 mp_spent_events=10 activations=10 sent=59 opened=47 loss=6 resends=9 rejected=12 replay=ok
+stage=10 hard=1 players=6 shared=1 contested=0 steps=240 digest=6f9182337ac2b17c mp_spent_events=9 activations=9 sent=59 opened=47 loss=6 resends=9 rejected=12 replay=ok
+stage=0 hard=0 players=2 shared=1 contested=1 steps=240 digest=ee51477b4d08c274 mp_spent_events=4 activations=4 sent=59 opened=47 loss=6 resends=9 rejected=12 replay=ok
+built shared-arm64

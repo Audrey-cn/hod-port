@@ -1,0 +1,143 @@
+// Execute the original TU2 callbacks. Effects, scheduler and collision
+// registration are outside this test. Only the device state is compared.
+#include <rex/ppc/context.h>
+#include "mechanisms.hpp"
+#include <cassert>
+#include <cstdio>
+#include <map>
+namespace {
+using namespace stage20;
+constexpr uint32_t obj=0x1000,vt=0x8000,msg=0x9000;
+std::array<uint8_t,65536> ram;
+std::map<uint32_t,uint8_t> constants;
+template<class T>T load(uint32_t p){
+    T n=0;for(size_t i=0;i<sizeof(T);++i)n=(n<<8)|(p+i<ram.size()?ram[p+i]:constants.at(p+i));
+    return n;
+}
+template<class T>void put(uint32_t p,T n){
+    for(size_t i=sizeof(T);i--;){
+        if(p+i<ram.size())ram.at(p+i)=uint8_t(n);
+        else constants[p+i]=uint8_t(n);
+        if constexpr(sizeof(T)>1)n>>=8;
+    }
+}
+float get(uint32_t p){return std::bit_cast<float>(load<uint32_t>(obj+p));}
+void set(uint32_t p,float f){put(p,std::bit_cast<uint32_t>(f));}
+uint8_t byte(int off){return load<uint8_t>(obj+off);}
+int state(){return load<uint32_t>(obj+228);}
+void indirect(PPCContext& c,uint32_t v){assert(v==0);c.r3.u64=0;}
+#define REX_FUNC_PROLOGUE()
+#define DEFINE_REX_FUNC(f) void f(PPCContext& ctx,uint8_t* base)
+#define REX_CALL_INDIRECT_FUNC(v) indirect(ctx,v)
+#define REX_LOAD_U8 load<uint8_t>
+#define REX_LOAD_U32 load<uint32_t>
+#define REX_LOAD_U64 load<uint64_t>
+#define REX_STORE_U8 put<uint8_t>
+#define REX_STORE_U32 put<uint32_t>
+#define REX_STORE_U64 put<uint64_t>
+#define IGNORE(f) void sub_##f(PPCContext&,uint8_t*){}
+#define UNREACHED(f) void sub_##f(PPCContext&,uint8_t*){std::abort();}
+IGNORE(82250AD8) IGNORE(82380BE0) IGNORE(823A5D10) IGNORE(823A5DB0)
+IGNORE(82599310) IGNORE(8238AFB8) IGNORE(823BCE28) IGNORE(823BCCF0)
+UNREACHED(824761F0) UNREACHED(82372518) UNREACHED(825BECC0)
+UNREACHED(825FC4B0) UNREACHED(82393C08) UNREACHED(82372C10)
+int pulses;
+void sub_823A82D0(PPCContext&,uint8_t*){++pulses;}
+void sub_82392C40(PPCContext&,uint8_t*){++pulses;}
+/* FUNCTIONS */
+void run(void(*fn)(PPCContext&,uint8_t*)){
+    PPCContext c{};c.r1.u64=0xfe00;c.r3.u64=obj;c.r4.u64=msg;c.r6.u64=msg;c.f1.f64=1.f/60;
+    fn(c,nullptr);assert(c.r1.u64==0xfe00);
+}
+void reset(int mode){
+    pulses=0;ram.fill(0);put(obj,vt);put(obj+228,uint32_t(mode));
+}
+int gates(bool boss,bool horizontal,int length,float seconds){
+    const int origin=1632;
+    reset(boss?3:1);
+    GateDrive a;
+    auto v=horizontal?236:244;
+    a.position=boss?1:float(origin);
+    if(boss){
+        a.mode=3;set(obj+252,1);set(obj+256,seconds);
+        for(auto i:{260,261,262})put<uint8_t>(obj+i,1);
+    }else{
+        set(obj+v,origin);set(obj+(horizontal?256:264),seconds);
+        put(obj+(horizontal?248:252),origin);
+        put(obj+(horizontal?252:256),origin+length);
+        put(obj+276,vt);
+    }
+    for(int i=0;i<800;++i){
+        if(i==1||i==15||i==25||i==106||i==201||i==710){
+            bool on=i==1||i==15||i==106;
+            a.send(on,i);
+            put(msg+4,uint32_t(i==1?522:0x8000020a));put<uint8_t>(msg+20,on);
+            run(boss?sub_82380BB8:horizontal?sub_823BCC80:sub_823A5CE0);
+        }
+        a.advance(i,boss,seconds,origin,length,horizontal);
+        if(boss)run(sub_823805C8);
+        else if(horizontal){run(sub_823BC620);run(sub_823BC700);}
+        else run(sub_823A55B0);
+        assert(a.position==get(boss?252:v));
+        assert(a.elapsed==get(232));
+        assert(a.mode==state());
+        assert(a.direction==(boss?!byte(262):byte(horizontal?244:248)));
+        if(!boss)assert(a.queued==byte(horizontal?260:268));
+    }
+    return 800;
+}
+int turn(float seconds){
+    reset(1);
+    set(msg,seconds);
+    run(sub_823AAF48);
+    assert(get(244)==(seconds>0?seconds:.15f));
+    int wait=TurnDrive::delay(seconds);
+    put<uint8_t>(obj+251,1);
+    for(int age=0;age<140;++age){
+        // The generated update polls the animation completion bit written
+        // by the OPD player. Only its measured end tick is supplied here.
+        put<uint32_t>(obj+284,age==0);
+        put<uint8_t>(obj+249,age==wait+50);
+        run(sub_823AB2A0);
+        bool turning=TurnDrive::frame(age,wait)>=0;
+        assert(byte(248)==turning&&byte(251)==!turning);
+        assert(state()==(age<wait?2:turning?3:1));
+    }
+    return 140;
+}
+int switches(bool plate,bool initial){
+    reset(plate?1:2);
+    if(plate){
+        put(obj+288,uint32_t(1));put<uint8_t>(obj+236,1);
+    }else{
+        put<uint8_t>(obj+234,initial);put<uint8_t>(obj+252,!initial);
+        set(0x829236a8,1); // normalize the pose multiplier, not the timer
+    }
+    for(int i=0;i<80;++i){
+        run(plate?sub_82392850:sub_823A7E18);
+        float f=SwitchDrive::pose(plate,i);
+        assert(pulses==(f>=1));
+        if(plate){
+            if(i<=SwitchDrive::delay(true))assert(get(256)==-4*(1-f));
+            assert(state()==(f>=1?3:2));assert(byte(253)==(f>=1));
+        }else{
+            if(i>0)assert(get(248)==(initial?1-f:f));
+            assert(state()==(f<1?3:i<SwitchDrive::delay(false)+SwitchDrive::delay(true)?4:2));
+            assert(byte(234)==(initial!=(f>=1)));
+        }
+    }
+    return 80;
+}
+}
+int main(){
+    for(int i=0;i<7;++i){
+        uint32_t p,n;assert(fread(&p,4,1,stdin)==1&&fread(&n,4,1,stdin)==1);
+        put(__builtin_bswap32(p),__builtin_bswap32(n));
+    }
+    int ticks=0;
+    for(auto delay:{.3f,.5f,.8f,1.f,1.2f,3.f,7.f})ticks+=gates(true,false,64,delay);
+    for(auto len:{-96,-88,-80,80,88,96,224,320})ticks+=gates(false,len>100,len,1.f);
+    auto n=switches(false,false)+switches(false,true)+switches(true,false);
+    int turns=0;for(float s:{-.1f,0.f,.2f,.5f,1.f})turns+=turn(s);
+    std::printf("PASS TU2: %d gate frames, %d lever/plate frames, %d turnFloor frames, 7 paired base constants\n",ticks,n,turns);
+}

@@ -1,0 +1,22 @@
+using tapes/s1.lan.rle
+s1 hard=0 follow=0 partner_swings=0 ticks=9167 rle=9165 engaged=8289 kill=9153 cleared=1 owner=0 awards=196740,196740 hp=283,303 guardians=0 boss=0 pos=2264,1200 digest=4bd8dc4d5a34dc76
+s2 hard=0 follow=0 partner_swings=0 ticks=6275 rle=6273 engaged=243 kill=2175 cleared=1 owner=0 awards=262336,262238 hp=272,303 guardians=0 boss=0 pos=1910,1056 digest=30a6bfbaebc578ca
+s0 hard=0 follow=0 partner_swings=0 ticks=10101 rle=10099 engaged=4383 kill=10046 cleared=1 owner=0 awards=196650,262153 hp=51,303 guardians=0 boss=0 pos=3311,1776 digest=289d8ea6269b7d4a
+s0 hard=1 follow=0 partner_swings=0 ticks=10088 rle=10086 engaged=4346 kill=10028 cleared=1 owner=0 awards=393217,262289 hp=39,303 guardians=0 boss=0 pos=3311,1776 digest=8064c3670184229b
+using tapes/s3.lan.rle
+s3 hard=0 follow=0 partner_swings=0 ticks=2304 rle=2302 engaged=1148 kill=2267 cleared=1 owner=0 awards=262195,851968 hp=260,302 guardians=0 boss=0 pos=3591,624 digest=b87455abed676309
+using tapes/s4.lan.rle
+s4 hard=0 follow=0 partner_swings=0 ticks=5852 rle=5850 engaged=4041 kill=5805 cleared=1 owner=0 awards=262176,262236 hp=163,303 guardians=0 boss=0 pos=2084,619 digest=375b1520e88ba0c9
+using tapes/s5.lan.rle
+s5 hard=0 follow=0 partner_swings=0 ticks=9340 rle=9338 engaged=7481 kill=9339 cleared=1 owner=0 awards=458754,262256 hp=38,303 guardians=0 boss=0 pos=327,496 digest=e74c76cfa2047e73
+using tapes/s6.lan.rle
+s6 hard=0 follow=0 partner_swings=0 ticks=12150 rle=12148 engaged=10812 kill=12105 cleared=1 owner=0 awards=262201,196669 hp=238,303 guardians=0 boss=0 pos=2839,624 digest=52b3ddac9f76bb9d
+using tapes/s7.lan.rle
+s7 hard=0 follow=0 partner_swings=0 ticks=15543 rle=15541 engaged=13654 kill=15433 cleared=1 owner=0 awards=262193,196659 hp=8,303 guardians=0 boss=0 pos=855,2400 digest=ef01547050ca8b2b
+using tapes/s8.lan.rle
+s8 hard=0 follow=0 partner_swings=0 ticks=9414 rle=9412 engaged=7838 kill=9400 cleared=1 owner=0 awards=262382,262150 hp=171,303 guardians=0 boss=0 pos=3303,1056 digest=a24a9b6de7af4d0c
+using tapes/s9.lan.rle
+s9 hard=0 follow=0 partner_swings=0 ticks=21548 rle=21546 engaged=20150 kill=21488 cleared=1 owner=0 awards=262257,196642 hp=91,303 guardians=0 boss=0 pos=391,560 digest=75a73643f8026459
+using tapes/s10.lan.rle
+s10 hard=0 follow=0 partner_swings=0 ticks=20814 rle=20812 engaged=19082 kill=20740 cleared=1 owner=0 awards=196630,262374 hp=126,303 guardians=3 boss=0 pos=3975,768 digest=957e553ef9465381
+confirmed 12 follow [] failed [] missing []

@@ -1,0 +1,47 @@
+serial one_way_ms=0 one_guest_pause_ms=0 upload_ms=0
+slot=0 tick=241 seconds=4.00351 speed=0.999125 gaps=1 peak_debt=1 sim_us=14803 inflight=0 digest=ac472dd0c550cea0
+slot=1 tick=241 seconds=4.00386 speed=0.999035 gaps=1 peak_debt=1 sim_us=10326 inflight=0 digest=ac472dd0c550cea0
+slot=2 tick=241 seconds=4.00272 speed=0.999321 gaps=1 peak_debt=1 sim_us=10272 inflight=0 digest=ac472dd0c550cea0
+slot=3 tick=241 seconds=4.00307 speed=0.999233 gaps=1 peak_debt=1 sim_us=13273 inflight=0 digest=ac472dd0c550cea0
+slot=4 tick=241 seconds=4.00339 speed=0.999154 gaps=1 peak_debt=1 sim_us=9335 inflight=0 digest=ac472dd0c550cea0
+slot=5 tick=241 seconds=4.00244 speed=0.999391 gaps=3 peak_debt=1 sim_us=8382 inflight=0 digest=ac472dd0c550cea0
+pipeline one_way_ms=0 one_guest_pause_ms=0 upload_ms=0
+slot=0 tick=241 seconds=4.00323 speed=0.999194 gaps=4 peak_debt=2 sim_us=7667 inflight=0 digest=ac472dd0c550cea0
+slot=1 tick=241 seconds=4.00296 speed=0.999259 gaps=5 peak_debt=2 sim_us=13606 inflight=3 digest=ac472dd0c550cea0
+slot=2 tick=241 seconds=4.00393 speed=0.999018 gaps=3 peak_debt=3 sim_us=9014 inflight=3 digest=ac472dd0c550cea0
+slot=3 tick=241 seconds=4.00341 speed=0.999147 gaps=3 peak_debt=3 sim_us=11947 inflight=3 digest=ac472dd0c550cea0
+slot=4 tick=241 seconds=4.00326 speed=0.999187 gaps=5 peak_debt=2 sim_us=7398 inflight=3 digest=ac472dd0c550cea0
+slot=5 tick=241 seconds=4.00342 speed=0.999145 gaps=5 peak_debt=2 sim_us=38836 inflight=3 digest=ac472dd0c550cea0
+delay_ms=0 serial=0.99913 pipeline=0.99919
+serial one_way_ms=11 one_guest_pause_ms=0 upload_ms=0
+slot=0 tick=241 seconds=5.71734 speed=0.699626 gaps=236 peak_debt=103 sim_us=5938 inflight=0 digest=ac472dd0c550cea0
+slot=1 tick=241 seconds=5.71674 speed=0.6997 gaps=237 peak_debt=103 sim_us=5940 inflight=0 digest=ac472dd0c550cea0
+slot=2 tick=241 seconds=5.72052 speed=0.699237 gaps=237 peak_debt=103 sim_us=6016 inflight=0 digest=ac472dd0c550cea0
+slot=3 tick=241 seconds=5.71678 speed=0.699695 gaps=237 peak_debt=103 sim_us=5491 inflight=0 digest=ac472dd0c550cea0
+slot=4 tick=241 seconds=5.71991 speed=0.699311 gaps=237 peak_debt=103 sim_us=6634 inflight=0 digest=ac472dd0c550cea0
+slot=5 tick=241 seconds=5.71674 speed=0.6997 gaps=237 peak_debt=103 sim_us=5795 inflight=0 digest=ac472dd0c550cea0
+pipeline one_way_ms=11 one_guest_pause_ms=0 upload_ms=0
+slot=0 tick=241 seconds=4.00629 speed=0.998429 gaps=6 peak_debt=2 sim_us=5744 inflight=0 digest=ac472dd0c550cea0
+slot=1 tick=241 seconds=4.00334 speed=0.999167 gaps=6 peak_debt=2 sim_us=5991 inflight=3 digest=ac472dd0c550cea0
+slot=2 tick=241 seconds=4.00116 speed=0.99971 gaps=6 peak_debt=2 sim_us=6847 inflight=3 digest=ac472dd0c550cea0
+slot=3 tick=241 seconds=4.00349 speed=0.999129 gaps=6 peak_debt=2 sim_us=5637 inflight=3 digest=ac472dd0c550cea0
+slot=4 tick=241 seconds=4.00051 speed=0.999873 gaps=6 peak_debt=2 sim_us=5661 inflight=3 digest=ac472dd0c550cea0
+slot=5 tick=241 seconds=4.00344 speed=0.999141 gaps=6 peak_debt=2 sim_us=5215 inflight=3 digest=ac472dd0c550cea0
+delay_ms=11 serial=0.69963 pipeline=0.99843
+pipeline one_way_ms=6 one_guest_pause_ms=360 upload_ms=0
+slot=0 tick=241 seconds=4.00327 speed=0.999184 gaps=20 peak_debt=22 sim_us=9309 inflight=0 digest=ac472dd0c550cea0
+slot=1 tick=241 seconds=4.00244 speed=0.999391 gaps=18 peak_debt=22 sim_us=6913 inflight=3 digest=ac472dd0c550cea0
+slot=2 tick=241 seconds=4.00204 speed=0.999491 gaps=17 peak_debt=22 sim_us=7032 inflight=3 digest=ac472dd0c550cea0
+slot=3 tick=241 seconds=4.00138 speed=0.999655 gaps=16 peak_debt=22 sim_us=6915 inflight=3 digest=ac472dd0c550cea0
+slot=4 tick=241 seconds=4.00155 speed=0.999613 gaps=15 peak_debt=22 sim_us=5372 inflight=3 digest=ac472dd0c550cea0
+slot=5 tick=241 seconds=4.00051 speed=0.999872 gaps=16 peak_debt=22 sim_us=6675 inflight=3 digest=ac472dd0c550cea0
+360ms guest suspension, whole-run host speed 0.999184
+pipeline one_way_ms=0 one_guest_pause_ms=0 upload_ms=1050
+slot=0 tick=241 seconds=4.00286 speed=0.999286 gaps=0 peak_debt=0 sim_us=5758 inflight=0 digest=ac472dd0c550cea0
+slot=1 tick=241 seconds=4.00241 speed=0.999398 gaps=0 peak_debt=0 sim_us=5710 inflight=2 digest=ac472dd0c550cea0
+slot=2 tick=241 seconds=4.00318 speed=0.999206 gaps=0 peak_debt=0 sim_us=5994 inflight=2 digest=ac472dd0c550cea0
+slot=3 tick=241 seconds=4.00304 speed=0.999239 gaps=0 peak_debt=0 sim_us=6296 inflight=2 digest=ac472dd0c550cea0
+slot=4 tick=241 seconds=4.0025 speed=0.999375 gaps=0 peak_debt=0 sim_us=8549 inflight=2 digest=ac472dd0c550cea0
+slot=5 tick=241 seconds=4.00172 speed=0.99957 gaps=0 peak_debt=0 sim_us=6308 inflight=2 digest=ac472dd0c550cea0
+1050ms deferred readiness, whole-run host speed 0.999286
+6 seats x 6 trials identical final digest ac472dd0c550cea0

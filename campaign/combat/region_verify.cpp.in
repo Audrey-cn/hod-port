@@ -1,0 +1,133 @@
+#include "probe.hpp"
+#include "probe_setup.hpp"
+#include "../../encounter/legion.hpp"
+namespace {
+float health;
+void regionExternal(PPCContext& c,int n){
+    if(n==600)c.f1.f64=health;
+    else if(n==604)c.f1.f64=2400;
+    else if(n==596)c.f1.f64=1.f;
+    else if(n==132||n==52)c.r3.u64=0;
+    else external(c,n);
+}
+#undef REX_CALL_INDIRECT_FUNC
+#define REX_CALL_INDIRECT_FUNC(v) regionExternal(ctx,v)
+struct Entry {uint32_t kind,id,slot;float x,y,vx,vy;};
+std::vector<Entry> emissions;
+void sub_8BF16C48(PPCContext& c,uint8_t*){
+    auto p=c.r4.u32;
+    emissions.push_back({load<uint32_t>(p+16),load<uint32_t>(p+20),load<uint32_t>(p+32),
+                         get(p),get(p+4),get(p+8),get(p+12)});
+}
+void sub_8BF16F88(PPCContext&,uint8_t*){}
+void __imp__RtlEnterCriticalSection(PPCContext&,uint8_t*){}
+void __imp__RtlLeaveCriticalSection(PPCContext&,uint8_t*){}
+/* LOCAL_FUNCTIONS */
+using raid23::Legion;
+void runArm(int slot,float delta){
+    PPCContext ctx{};
+    ctx.r1.u64=0xfe00;ctx.r3.u64=entity;ctx.r5.u64=slot;ctx.f1.f64=delta;
+    sub_8BF13118(ctx,nullptr);
+}
+void reset(){
+    setup();put(entity+712,anim);put(entity+17440,anim+5000);
+    for(uint32_t v:{52,132,596,600,604})put(vt+v,v);
+    set(entity+164,200);set(entity+168,400);set(entity+492,2400);
+    for(int i=0;i<8;++i){
+        put<uint32_t>(entity+17960+4*i,57);
+        put<uint32_t>(entity+17832+4*i,i%2?-1:1);
+        constexpr int start[]={13,12,11,10,9,10,11,12};
+        put<uint32_t>(entity+17800+4*i,start[i]);
+    }
+}
+int actions(){
+    int steps=0,arms=0,submitted=0;
+    for(int pattern:{0,1,2,3,4,5})for(int slot:{0,3,6})for(int parity:{0,1})
+    for(float delta:{1.f/30,1.f/60,1.f/120}){
+        mode=0;reset();
+        Legion l;l.reset(2400);l.slot=slot;l.odd=parity;
+        put<uint8_t>(entity+17624,parity);put<uint8_t>(entity+18008,1);
+        put<uint32_t>(entity+18016,slot);
+        for(int i=0;i<8;++i)runArm(i,0);
+        l.begin(pattern);
+        auto fn=pattern==0?sub_8BF139D0:pattern==1?sub_8BF13BC8:
+            pattern==4?sub_8BF13DC0:pattern==5?sub_8BF140F0:sub_8BF13F90;
+        for(int t=0;t<2000&&l.active;++t){
+            emissions.clear();
+            for(int i=0;i<8;++i)put<uint8_t>(entity+17744+i,(l.finished>>i)&1);
+            run(fn,delta);
+            int n=0;
+            l.step(delta,[&](int id,int index){
+                if(n>=emissions.size())fprintf(stderr,"missing emission pat=%d slot=%d d=%f tick=%d state=%d/%u wait=%f/%f clock=%g/%g leftover=%g\n",pattern,slot,delta,t,l.state,load<uint32_t>(entity+17764),l.wait,get(entity+17992),l.emitClock,get(entity+18000),get(entity+18020));
+                auto shot=emissions.at(n++);
+                assert(shot.id==id && shot.kind==(id==6?0:11));
+                auto& a=l.arms[index];
+                if(id==6){assert(shot.slot==index);a.ray.start();}
+                if(id==100){
+                    assert(std::abs(shot.vx-280*a.dx)<.0002f && std::abs(shot.vy-280*a.dy)<.0002f);
+                    assert(std::abs(shot.x-std::fma(a.dx,10.f,200.f)-(a.radius-18)*a.dx)<.0002f);
+                    assert(std::abs(shot.y-std::fma(a.dy,10.f,400.f)-(a.radius-18)*a.dy)<.0002f);
+                }
+                ++submitted;
+            });
+            if(n!=emissions.size()||l.state!=load<uint32_t>(entity+17764))
+                fprintf(stderr,"pattern=%d tick=%d shots=%d/%zu state=%d/%d\n",pattern,t,n,emissions.size(),l.state,load<uint32_t>(entity+17764));
+            assert(n==emissions.size());
+            assert(l.state==load<uint32_t>(entity+17764));
+            assert(l.active==bool(load<uint8_t>(entity+18008)));
+            assert(l.spin==get(entity+152));
+            for(int i=0;i<8;++i){
+                runArm(i,delta);
+                auto& a=l.arms[i];
+                assert(a.mouth==load<uint32_t>(entity+17960+4*i));
+                assert(a.pose==load<uint32_t>(entity+17800+4*i));
+                assert(std::abs(a.angle-get(entity+17712+4*i))<.0001f);
+                assert(std::abs(a.dx*a.radius-get(entity+17648+8*i))<.0002f);
+                assert(std::abs(a.dy*a.radius-get(entity+17652+8*i))<.0002f);
+                ++arms;
+            }
+            assert(l.opening==load<uint32_t>(entity+17608));
+            assert(l.closing==load<uint32_t>(entity+17612));
+            ++steps;
+        }
+        assert(!l.active);
+    }
+    printf("PASS Region attacks=%d arm updates=%d submitted=%d\n",steps,arms,submitted);
+    return steps;
+}
+}
+int main(){
+    while(auto p=word()){
+        for(auto n=word();n--;){int v=getchar();assert(v>=0);constants.emplace(p++,v);}
+    }
+    actions();
+    for(int x=-25;x<=25;++x)for(int y=-25;y<=25;++y){
+        reset();
+        set(entity+156,200+x);set(entity+160,400+y);
+        PPCContext c{};c.r1.u64=0xfe00;c.r3.u64=entity;
+        sub_8BF13908(c,nullptr);
+        if(c.r3.s32!=Legion::sector(x,y)){fprintf(stderr,"sector %d %d xbox=%d native=%d\n",x,y,c.r3.s32,Legion::sector(x,y));abort();}
+    }
+    for(float hp:{2400,1201,1200,1199,1}){
+        reset();set(entity+488,hp);
+        run(sub_8BF122C0);
+        assert(load<uint32_t>(entity+17600)==(hp<1200?511:0));
+    }
+    int hits=0;
+    for(mode=0;mode<2;++mode)for(float hp:{1.f,1199.f,1200.f,1201.f,2400.f})
+    for(int a:{0,1,500,1000,5000,9000,9500,9999,10000})
+    for(int x:{0,1,999,1000,4999,5000,9499,9999})for(int y:{0,19999,20000,29999}){
+        setup();health=hp;
+        put<uint32_t>(vt+600,600);put<uint32_t>(vt+604,604);
+        put<uint32_t>(entity+17396,2000);
+        put<uint32_t>(entity+18252,a);put<uint32_t>(entity+18256,10000-a);
+        Script test=draws={mode||hp<1200?x:y,y,0};
+        Legion::Weights state{a,10000-a};
+        run(sub_8BF12F98);
+        int selected=state.pick(test,mode,hp,2400);
+        assert(draws.cursor==test.cursor && load<uint32_t>(entity+17760)==selected);
+        assert(load<uint32_t>(entity+18252)==state.left && load<uint32_t>(entity+18256)==state.right);
+        ++hits;
+    }
+    printf("PASS host-only DLL_Region adaptive selector decisions=%d\n",hits);
+}

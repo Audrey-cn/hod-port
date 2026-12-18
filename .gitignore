@@ -1,0 +1,17 @@
+**/private/
+**/__pycache__/
+*.apk
+*.jks
+*.pass
+logs/
+/outputs/
+/work/
+/P27.md
+/HANDOFF.md
+.DS_Store
+*.keystore
+*.pem
+*.key
+*.pack
+*.bin
+*.raw

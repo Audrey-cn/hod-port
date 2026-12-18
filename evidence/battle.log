@@ -1,0 +1,27 @@
+SDK 6214e23 checked 7 files
+codec=ok rejection=8/8 recording=ok rows=259 mask_conflict=atomic hash_window=128 six_slots=ok
+built battle-san
+peer mismatch rejected at tick 0
+stage=0 hard=0 players=6 shared=1 steps=913 trigger=1 simultaneous_tick=10 injected_finishes=1 owner=1 awards=6 digest=55dbd3f1d9ed5561 receipt=e66300f5b392a7 sent=213 opened=169 loss=23 resends=34 rejected=44 replay=ok
+stage=0 hard=1 players=6 shared=1 steps=913 trigger=1 simultaneous_tick=10 injected_finishes=1 owner=1 awards=6 digest=b0cbb6920f186610 receipt=11f56656f60f07a2 sent=213 opened=169 loss=23 resends=34 rejected=44 replay=ok
+stage=1 hard=0 players=6 shared=1 steps=73 trigger=1 simultaneous_tick=10 injected_finishes=1 owner=1 awards=6 digest=24366913ab4f65ce receipt=22dc725de5e4f408 sent=23 opened=19 loss=3 resends=4 rejected=4 replay=ok
+stage=1 hard=1 players=6 shared=1 steps=73 trigger=1 simultaneous_tick=10 injected_finishes=1 owner=1 awards=6 digest=80b4c1b7c5eb18d4 receipt=16c71c5be337a7eb sent=23 opened=19 loss=3 resends=4 rejected=4 replay=ok
+stage=2 hard=0 players=6 shared=1 steps=73 trigger=1 simultaneous_tick=10 injected_finishes=1 owner=1 awards=6 digest=b416a82ea3a6c6e6 receipt=7a8eb238c5c5270e sent=23 opened=19 loss=3 resends=4 rejected=4 replay=ok
+stage=2 hard=1 players=6 shared=1 steps=73 trigger=1 simultaneous_tick=10 injected_finishes=1 owner=1 awards=6 digest=a68231e739c03262 receipt=2c323334b82d2dbc sent=23 opened=19 loss=3 resends=4 rejected=4 replay=ok
+stage=3 hard=0 players=6 shared=1 steps=73 trigger=1 simultaneous_tick=10 injected_finishes=1 owner=1 awards=6 digest=5777e29a7c5da944 receipt=90c80a70ed12f6ed sent=23 opened=19 loss=3 resends=4 rejected=4 replay=ok
+stage=3 hard=1 players=6 shared=1 steps=73 trigger=1 simultaneous_tick=10 injected_finishes=1 owner=1 awards=6 digest=a9ccb98b54b5044d receipt=8b54923a26fdd128 sent=23 opened=19 loss=3 resends=4 rejected=4 replay=ok
+stage=4 hard=0 players=6 shared=1 steps=73 trigger=1 simultaneous_tick=10 injected_finishes=1 owner=1 awards=6 digest=42c09ebf521a8092 receipt=b395823cafdb5f4c sent=23 opened=19 loss=3 resends=4 rejected=4 replay=ok
+stage=4 hard=1 players=6 shared=1 steps=73 trigger=1 simultaneous_tick=10 injected_finishes=1 owner=1 awards=6 digest=75b66e2106663c83 receipt=94d7904cd6139c67 sent=23 opened=19 loss=3 resends=4 rejected=4 replay=ok
+stage=5 hard=0 players=6 shared=1 steps=145 trigger=1 simultaneous_tick=10 injected_finishes=3 owner=1 awards=6 digest=43a540c872f27399 receipt=44f1afe6c043698f sent=40 opened=32 loss=4 resends=6 rejected=8 replay=ok
+stage=5 hard=1 players=6 shared=1 steps=145 trigger=1 simultaneous_tick=10 injected_finishes=3 owner=1 awards=6 digest=1b7dd9496bf899bb receipt=3cbabeeb1a566b16 sent=40 opened=32 loss=4 resends=6 rejected=8 replay=ok
+stage=6 hard=0 players=6 shared=1 steps=73 trigger=1 simultaneous_tick=10 injected_finishes=1 owner=1 awards=6 digest=c5430bc1edd05936 receipt=a44ac0ec58cb53cc sent=23 opened=19 loss=3 resends=4 rejected=4 replay=ok
+stage=6 hard=1 players=6 shared=1 steps=73 trigger=1 simultaneous_tick=10 injected_finishes=1 owner=1 awards=6 digest=61d8ab3d642d35e5 receipt=4ad58d9383d01c07 sent=25 opened=21 loss=3 resends=6 rejected=4 replay=ok
+stage=7 hard=0 players=6 shared=1 steps=73 trigger=1 simultaneous_tick=10 injected_finishes=1 owner=1 awards=6 digest=dcfbcb1860d7c388 receipt=ceeb32dcf73ec238 sent=23 opened=19 loss=3 resends=4 rejected=4 replay=ok
+stage=7 hard=1 players=6 shared=1 steps=73 trigger=1 simultaneous_tick=10 injected_finishes=1 owner=1 awards=6 digest=75c459e52b9ad35a receipt=4e7c6737966f7c1 sent=23 opened=19 loss=3 resends=4 rejected=4 replay=ok
+stage=8 hard=0 players=6 shared=1 steps=73 trigger=1 simultaneous_tick=10 injected_finishes=1 owner=1 awards=6 digest=fe36bc597f473f40 receipt=f8c720c48ce5a250 sent=23 opened=19 loss=3 resends=4 rejected=4 replay=ok
+stage=8 hard=1 players=6 shared=1 steps=73 trigger=1 simultaneous_tick=10 injected_finishes=1 owner=1 awards=6 digest=2f574d9bf3012fb6 receipt=5fb20b5219725e85 sent=23 opened=19 loss=3 resends=4 rejected=4 replay=ok
+stage=9 hard=0 players=6 shared=1 steps=109 trigger=1 simultaneous_tick=10 injected_finishes=2 owner=1 awards=6 digest=5c1d8417d9b1673e receipt=626d018dea5ec3cf sent=34 opened=26 loss=4 resends=6 rejected=8 replay=ok
+stage=9 hard=1 players=6 shared=1 steps=109 trigger=1 simultaneous_tick=10 injected_finishes=2 owner=1 awards=6 digest=2f2ec1c041a3216e receipt=9dd4528551389554 sent=34 opened=26 loss=4 resends=6 rejected=8 replay=ok
+stage=10 hard=0 players=6 shared=1 steps=73 trigger=1 simultaneous_tick=10 injected_finishes=1 owner=1 awards=6 digest=11e49e17f82dbb76 receipt=dd636b7f45c373fc sent=23 opened=19 loss=3 resends=4 rejected=4 replay=ok
+stage=10 hard=1 players=6 shared=1 steps=73 trigger=1 simultaneous_tick=10 injected_finishes=1 owner=1 awards=6 digest=5e3e75659788eb00 receipt=fe2c24d134ff1b2 sent=23 opened=19 loss=3 resends=4 rejected=4 replay=ok
+stage=0 hard=0 players=2 shared=1 steps=913 trigger=1 simultaneous_tick=10 injected_finishes=1 owner=1 awards=2 digest=ba88c194a1224732 receipt=78b9441bca02e75c sent=213 opened=169 loss=23 resends=34 rejected=44 replay=ok

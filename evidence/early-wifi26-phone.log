@@ -1,0 +1,57 @@
+279331.337 room state=1 members=1/6
+279337.553 room state=1 members=2/6
+279337.652 room state=1 members=3/6
+279337.787 room state=1 members=4/6
+279337.819 room state=1 members=5/6
+279337.919 room state=1 members=6/6
+279337.936 room state=4 members=6/6
+279338.981 room state=6 members=6/6
+279339.983 room stage=4 slot=0 tick=60 hash=03b763e351641fb5 hp=303,303 x=366.0,461.7 casts=0,0
+279340.986 room stage=4 slot=0 tick=120 hash=3b312a020b3d015f hp=303,303 x=366.0,560.7 casts=0,0
+279342.020 room stage=4 slot=0 tick=180 hash=8e25822b2129a070 hp=303,303 x=366.0,659.7 casts=0,0
+279342.975 room stage=4 slot=0 tick=240 hash=47bd976735b890bb hp=303,302 x=366.0,688.2 casts=0,0
+279343.984 room stage=4 slot=0 tick=300 hash=800b62aff8874b67 hp=303,302 x=366.0,787.2 casts=0,0
+279344.986 room stage=4 slot=0 tick=360 hash=48e83ef0edf28800 hp=303,301 x=366.0,815.6 casts=0,0
+279345.972 room stage=4 slot=0 tick=420 hash=ba097407cfc9b651 hp=303,301 x=366.0,914.6 casts=0,0
+279346.983 room stage=4 slot=0 tick=480 hash=60f3d6e04df20402 hp=303,301 x=366.0,1013.6 casts=0,0
+279347.986 room stage=4 slot=0 tick=540 hash=cba50b1685654527 hp=303,300 x=366.0,1042.1 casts=0,0
+279348.988 room stage=4 slot=0 tick=600 hash=76b2dd4201036871 hp=303,300 x=366.0,1098.2 casts=0,0
+279349.974 room stage=4 slot=0 tick=660 hash=3fb71ad013449927 hp=291,300 x=343.5,1197.2 casts=0,0
+279350.984 room stage=4 slot=0 tick=720 hash=bf3bb9aeae79219f hp=291,299 x=323.5,1188.4 casts=0,0
+279352.003 room stage=4 slot=0 tick=780 hash=08a99b119facf5c3 hp=291,299 x=323.5,1262.5 casts=0,0
+279353.023 room stage=4 slot=0 tick=840 hash=5591b70148a102ac hp=291,299 x=323.5,1361.5 casts=0,0
+279353.983 room stage=4 slot=0 tick=900 hash=93ba9bc443cb6e34 hp=291,298 x=323.5,1390.0 casts=0,0
+279354.986 room stage=4 slot=0 tick=960 hash=a51a8947b1da68e3 hp=291,298 x=323.5,1489.0 casts=0,0
+279355.988 room stage=4 slot=0 tick=1020 hash=8b16efdaa1b676cd hp=291,297 x=323.5,1517.4 casts=0,0
+279356.974 room stage=4 slot=0 tick=1080 hash=fb36755386432916 hp=279,297 x=281.0,1616.4 casts=0,0
+279357.984 room stage=4 slot=0 tick=1140 hash=19ce6f9cca13d855 hp=279,296 x=281.0,1644.9 casts=0,0
+279358.986 room stage=4 slot=0 tick=1200 hash=ee9ef9c55f67f344 hp=279,296 x=281.0,1743.9 casts=0,0
+279359.974 room stage=4 slot=0 tick=1260 hash=9c55c00cc5f58f0c hp=279,296 x=281.0,1842.9 casts=0,0
+279360.983 room stage=4 slot=0 tick=1320 hash=03d2455d01e917cb hp=279,296 x=281.0,2894.0 casts=0,0
+279362.035 room stage=4 slot=0 tick=1380 hash=1b226c87c9c3c176 hp=279,296 x=281.0,2851.9 casts=0,0
+279363.023 room stage=4 slot=0 tick=1440 hash=86a43708478840f6 hp=279,296 x=281.0,2913.0 casts=0,0
+279363.974 room stage=4 slot=0 tick=1500 hash=a4818a656abe08ea hp=267,296 x=238.5,3012.0 casts=0,0
+279364.984 room stage=4 slot=0 tick=1560 hash=8591fed7ad2523b0 hp=267,296 x=238.5,3290.9 casts=0,1
+279365.987 room stage=4 slot=0 tick=1620 hash=8c0d490ceb3f438b hp=267,296 x=238.5,3389.9 casts=0,4
+279366.972 room stage=4 slot=0 tick=1680 hash=3708beeafe3c12e5 hp=267,288 x=238.5,3447.4 casts=0,6
+279367.983 room stage=4 slot=0 tick=1740 hash=420f76d47988dc66 hp=267,288 x=238.5,3517.3 casts=0,8
+279368.986 room stage=4 slot=0 tick=1800 hash=a9122cd1019882ec hp=267,288 x=238.5,3547.0 casts=0,8
+279369.988 room stage=4 slot=0 tick=1860 hash=99099ac98f6dca48 hp=255,288 x=231.0,3571.8 casts=0,8
+279371.074 room stage=4 slot=0 tick=1920 hash=2bc2c6a7d54c5327 hp=255,288 x=196.0,3596.5 casts=0,8
+279372.001 room stage=4 slot=0 tick=1980 hash=dc63c06cf0e3fca8 hp=255,288 x=196.0,3618.0 casts=0,8
+279373.488 room stage=4 slot=0 tick=2040 hash=6602ebea447e1d6e hp=255,288 x=196.0,3646.0 casts=0,8
+279374.323 room stage=4 slot=0 tick=2100 hash=ad407f6911e2a740 hp=243,280 x=163.5,3656.0 casts=0,8
+279375.017 room stage=4 slot=0 tick=2160 hash=f91b74265434d2d7 hp=243,280 x=153.5,3658.8 casts=0,8
+279375.985 room stage=4 slot=0 tick=2220 hash=d8ad1f762ebcd981 hp=243,272 x=153.5,3616.3 casts=0,8
+279376.988 room stage=4 slot=0 tick=2280 hash=a201528d2e3bdd1b hp=243,272 x=153.5,3632.8 casts=0,8
+279377.973 room stage=4 slot=0 tick=2340 hash=ce892e53cc2f596f hp=243,272 x=153.5,3646.0 casts=0,8
+279378.985 room stage=4 slot=0 tick=2400 hash=e2ea0765d0bd09f8 hp=243,264 x=153.5,3686.9 casts=0,8
+279379.987 room stage=4 slot=0 tick=2460 hash=42e5cf8c75a57015 hp=231,264 x=111.0,3655.5 casts=0,8
+279380.973 room stage=4 slot=0 tick=2520 hash=90d3fcfee385e033 hp=231,256 x=111.0,3614.7 casts=0,8
+279381.983 room stage=4 slot=0 tick=2580 hash=c033bcfc6cab9c81 hp=231,256 x=111.0,3642.7 casts=0,8
+279382.985 room stage=4 slot=0 tick=2640 hash=1d140a5a2b1ccf5a hp=231,256 x=111.0,3646.0 casts=0,8
+279383.954 room state=7 members=6/6
+279383.954 room timing ticks=2691 turns=2691 gaps=349 empty_us=10729044 max_gap_us=217088 sim_us=276366 max_sim_us=893 net_us=16358137 max_turn_us=228500 peak_debt=30
+279383.955 room terminal tick=2691 hash=220e5d10c25c2069 members=6 claimed=63
+279383.964 clear ticks=2691 best=2691 test=false hard=false
+279383.964 room commit slot=0 stage=4 tick=2691 reward=852004 saved=2691

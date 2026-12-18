@@ -1,0 +1,62 @@
+s1 entry=8287 hp=288 mp=100 room=37
+s1 full=9165 first-contact-ticks=5 low-tunnel-ticks=0 slide-inputs=0
+s2 entry=241 hp=303 mp=100 room=16
+s2 full=6273 first-contact-ticks=6 low-tunnel-ticks=0 slide-inputs=0
+s3 entry=1146 hp=300 mp=88 room=26
+s3 full=2268 first-contact-ticks=7 low-tunnel-ticks=0 slide-inputs=0
+s4 entry=4039 hp=293 mp=100 room=9
+s4 full=5815 first-contact-ticks=15 low-tunnel-ticks=0 slide-inputs=0
+s5 entry=7479 hp=279 mp=100 room=2
+s5 full=9197 first-contact-ticks=10 low-tunnel-ticks=0 slide-inputs=0
+s6 entry=10812 hp=276 mp=100 room=4
+s6 full=12150 first-contact-ticks=11 low-tunnel-ticks=0 slide-inputs=0
+s7 puppet cast=1447 room=15 mp=100->90
+s7 puppet land=1465 room=15 from=950.14,884.49 to=892,832
+s7 puppet cast=1546 room=15 mp=90->80
+s7 puppet land=1573 room=15 from=674.248,923.622 to=632,800
+s7 entry=13652 hp=288 mp=85 room=39
+s7 full=15541 first-contact-ticks=3 low-tunnel-ticks=0 slide-inputs=0
+s8 entry=7836 hp=283 mp=100 room=12
+s8 full=9412 first-contact-ticks=2 low-tunnel-ticks=0 slide-inputs=0
+s9 entry=20148 hp=251 mp=80 room=7
+s9 full=21546 first-contact-ticks=10 low-tunnel-ticks=0 slide-inputs=0
+s10 guard cleared=5220 x=3872 y=1248
+s10 guard cleared=10439 x=416 y=1632
+s10 guard cleared=14543 x=608 y=720
+s10 entry=19082 hp=287 mp=100 room=11
+s10 full=20814 first-contact-ticks=4 low-tunnel-ticks=35 slide-inputs=99
+PASS co-op slide replay, slot isolation and peer digests 60 ticks
+Soma 22: original frames 109..115, 42 ticks, body top -16 height 12
+s1.a1 selected track=6 slot=0 ticks=63 source-slot=[0,10),[20,63) runtime-contact=[20,63)
+s1.a2 selected track=3 slot=0 ticks=63 source-slot=[0,63) runtime-contact=[24,63)
+s2.a1 rig-selection track=21 slot=None ticks=170 source-slot=n/a runtime-contact=[60,140)
+s2.a2 rig-selection track=6 slot=None ticks=290 source-slot=n/a runtime-contact=[10,110)
+s3.a1 selected track=21 slot=0 ticks=61 source-slot=[0,61) runtime-contact=[20,36)
+s3.a2 selected track=22 slot=0 ticks=84 source-slot=[0,84) runtime-contact=[37,45)
+s4.a1 selected track=21 slot=2 ticks=24 source-slot=[0,24) runtime-contact=[16,24)
+s4.a2 direct track=13 slot=2 ticks=42 source-slot=[12,18) runtime-contact=[12,18)
+s5.a1 selected track=0 slot=1 ticks=52 source-slot=[0,52) runtime-contact=[25,52)
+s5.a2 selected track=2 slot=1 ticks=32 source-slot=[0,32) runtime-contact=[15,24)
+s5.a4 selected track=1 slot=0 ticks=83 source-slot=[0,83) runtime-contact=[35,44)
+s5.a5 selected track=3 slot=0 ticks=77 source-slot=[0,77) runtime-contact=[27,42)
+s5.a7 selected track=4 slot=0 ticks=108 source-slot=[0,108) runtime-contact=[36,96)
+s5.a8 selected track=4 slot=0 ticks=108 source-slot=[0,108) runtime-contact=[36,96)
+s6.a1 direct track=42 slot=1 ticks=43 source-slot=[9,31),[35,39) runtime-contact=[9,31),[35,39)
+s6.a2 direct track=50 slot=1 ticks=25 source-slot=[0,18) runtime-contact=[0,18)
+s7.a1 sprite-extent track=9 slot=None ticks=84 source-slot=n/a runtime-contact=[21,63)
+s7.a2 sprite-extent track=1 slot=None ticks=84 source-slot=n/a runtime-contact=[21,63)
+s8.a1 selected track=1 slot=1 ticks=67 source-slot=[0,67) runtime-contact=[10,50)
+s8.a2 selected track=2 slot=0 ticks=16 source-slot=[0,16) runtime-contact=[4,16)
+s9.a1 detached-fire track=3 pose4=31 no baked hit
+s9.a2 detached-fire track=3 pose4=31 no baked hit
+s9.a4 direct track=9 slot=1 ticks=70 source-slot=[0,70) runtime-contact=[0,70)
+s9.a5 direct track=11 slot=1 ticks=56 source-slot=[0,56) runtime-contact=[0,56)
+s9.a6 direct track=6 slot=1 ticks=44 source-slot=[0,44) runtime-contact=[0,44)
+s9.a7 direct track=7 slot=1 ticks=61 source-slot=[0,61) runtime-contact=[0,61)
+s9.a8 direct track=8 slot=1 ticks=43 source-slot=[0,43) runtime-contact=[0,43)
+s9.a9 direct track=10 slot=1 ticks=1 source-slot=[0,1) runtime-contact=[0,1)
+s10.a1 direct track=9 slot=1 ticks=71 source-slot=[32,71) runtime-contact=[32,71)
+s10.a2 selected track=10 slot=0 ticks=61 source-slot=[0,61) runtime-contact=[13,25)
+raw OPD files=12 JNT2 files=1, all per-key tails are identity transforms
+timelines=30 idle=13 {'selected': 14, 'rig-selection': 2, 'direct': 10, 'sprite-extent': 2, 'detached-fire': 2} direct_ticks=456 direct_active=364
+Direct compares slot presence, size and body-relative mirrored placement. No projectile markers established.

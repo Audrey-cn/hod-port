@@ -1,0 +1,35 @@
+roster: 12 heroes, 40 tables, 677 records, 145 weapons, 250 armor/accessories, 157 family entries
+WEPN 145
+GURD 250
+USEI 64
+SWPN 20
+SOUL 90
+GLYP 8
+SPRT 3
+BST4 5
+DKMG 5
+LERN 26
+MART 11
+PSKL 3
+SPCL 12
+UNON 9
+WSKL 26
+deterministic source, exact opaque data, header bounds and duplicate rejection OK
+hero=Soma raw=1 initial=56/753/1674 MP=12 family=0 selectable=84/46/76
+hero=Alucard raw=2 initial=98/747/1852 MP=10 family=1 selectable=67/43/4
+hero=Jonathan raw=3 initial=174/712/1551 MP=6 family=2 selectable=1/53/17
+hero=Shanoa raw=6 initial=66/747/2061 MP=15 family=3 selectable=5/59/7
+hero=Charlotte raw=7 initial=173/747/1869 MP=8 family=4 selectable=1/41/26
+hero=AxeArmor raw=16 initial=-1/-1/-1 MP=0 family=-1 selectable=1/1/1
+hero=Julius raw=4 initial=174/712/1551 MP=6 family=2 selectable=1/52/11
+hero=Yoko raw=8 initial=164/747/2161 MP=8 family=5 selectable=1/39/3
+hero=Richter raw=5 initial=174/712/1551 MP=6 family=2 selectable=1/52/11
+hero=Maria raw=9 initial=128/747/2215 MP=10 family=6 selectable=1/38/5
+hero=Simon raw=10 initial=194/714/1556 MP=15 family=2 selectable=1/52/10
+hero=Fuma raw=11 initial=195/728/1568 MP=10 family=2 selectable=1/48/3
+validated 311336 loadouts, source d3f32323bc2aa4ea
+effects (511, 973) actions 145 steps 549 unique 330
+effects original sheets 66 clips 98 {'tag': 12, 'fit': 112, 'element': 19, 'family': 2}
+all 141 C++ action IDs and four transitions, source sprite bounds and facing pivots OK
+13 continuous soul rates, start, release, recast, depletion, equip change and digest PASS
+141 active skills in 36 patterns, mirrored 240-step replay parity, guard, heal, drain, tracking, grenade, wall bounce, FC flight PASS

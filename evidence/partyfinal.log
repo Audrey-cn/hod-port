@@ -1,0 +1,3 @@
+stage=6 seats=6 tick=3350 spawnPairs=2 blue=995 down=3118 bone=3259 revived=3263 fusion=3286 release=3334 digest=d73dad81b9c79e52
+PASS fixtures: triple fusion, held input, reversed request, full pool, MP, range, cancel, double rescue, expiry
+PASS 6 TCP peers, identical to the input-only reference

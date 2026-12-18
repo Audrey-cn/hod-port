@@ -1,0 +1,3 @@
+using tapes/s3.guest.rle
+s3 hard=0 follow=0 partner_swings=0 ticks=2691 rle=2689 engaged=1535 kill=2654 cleared=1 owner=1 awards=852004,262336 hp=159,256 guardians=0 boss=0 pos=70,2336 digest=8617274b3e12a673
+confirmed 1 follow [] failed [] missing []

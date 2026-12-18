@@ -1,0 +1,161 @@
+#include "probe.hpp"
+/* LOCAL_FUNCTIONS */
+#include "probe_setup.hpp"
+int main(){
+    while(auto p=word()){
+        for(auto n=word();n--;){int v=getchar();assert(v>=0);constants.emplace(p++,v);}
+    }
+    run(sub_8BF26368);run(sub_8BF26390);run(sub_8BF263B8);
+    int transitions=0;
+    auto config=[](int state,int slot,int dir,float x,float player){
+        setup();
+        put<uint32_t>(entity+17604,state);put<uint32_t>(entity+17636,slot);
+        put<uint8_t>(entity+17640,dir>0);set(entity+17704,dir);
+        set(entity+164,x);set(entity+156,player);
+        put<uint32_t>(entity+17740,100);put<uint32_t>(entity+17744,740);put<uint32_t>(entity+17748,41);
+        put<uint32_t>(entity+17396,2000);put<uint32_t>(entity+17392,2004);
+    };
+    auto compare=[&](fc24::Decision d,Script test){
+        if(load<uint32_t>(entity+17604)!=d.state||draws.cursor!=test.cursor)fprintf(stderr,"case=%d delta=%f a=%d b=%d original=%u native=%d draws=%d/%d\n",transitions,get(entity+156)-get(entity+164),test.first,test.second,load<uint32_t>(entity+17604),d.state,draws.cursor,test.cursor);
+        assert(load<uint32_t>(entity+17604)==d.state && draws.cursor==test.cursor);
+        assert(load<uint32_t>(entity+17636)==d.slot && load<uint8_t>(entity+17640)==(d.facing>0));
+        assert(load<uint32_t>(entity+17648)==d.flags && load<uint8_t>(entity+17676)==d.variant);
+        ++transitions;
+    };
+    for(mode=0;mode<2;++mode)for(int old:{1,2,3,4})for(int slot:{0,3,4,15,36,37,40})
+    for(int dir:{-1,1})for(int player:{111,340,499,672})for(int choice:{0,1,2,3,4,5,6,7})
+    for(int transforming:{0,1}){
+        config(old,slot,dir,340,player);
+        put<uint8_t>(entity+17628,transforming);
+        int slots[]={-2,0,3,4,15,36,37,42},pct[]={0,1,3999,4000,6399,7999,8000,9999};
+        Script test=draws={old==4?slots[choice]:pct[choice],0,0};
+        run(sub_8BF149B8);
+        fc24::Decision d{old,slot,dir};d.first(test,mode,transforming,100,740,340,player,dir);
+        compare(d,test);
+    }
+    for(int old:{5,6,7,8,9,10})for(int remote:{0,1})for(int x:{108,164,356,420,484,676,720})
+    for(int player:{101,164,420,680,739})for(int chance:{0,3999,4000,6399,6400,9999})
+    for(int alt:{0,1999,2000,4999,9499,9500,9999}){
+        config(old,0,1,x,player);
+        put<uint8_t>(entity+17629,remote);
+        Script test=draws={chance,alt,uint32_t(alt)*17327u};
+        run(sub_8BF14C58);
+        fc24::Decision d{old,0,1};d.second(test,remote,100,740,x,player);
+        compare(d,test);
+    }
+    for(int hp:{0,1,1400,1679,1680,1681,2800}){
+        config(4,0,1,330,561);
+        put<uint8_t>(entity+17418,1);put<uint8_t>(entity+17416,1);put<uint32_t>(entity+17624,1);
+        set(entity+488,hp);set(entity+492,2800);
+        run(sub_8BF15068);
+        assert((load<uint8_t>(entity+17628)!=0)==(hp<=fc24::changeAt(2800)));
+        assert(get(entity+488)==std::max(float(hp),fc24::changeAt(2800)));
+    }
+    int rushes=0;
+    for(int dir:{-1,1})for(int span:{256,440,640})
+    for(int left:{16,79,80,81,99,121,159,160,161,200,240,300,380,460,550})
+    for(float climb:{0.f,33.5f,198.f})for(float dt:{1.f/30,1.f/60,1.f/120}){
+        config(9,0,dir,dir>0?740-left:100+left,270);
+        put<uint32_t>(entity+17608,5);set(entity+17708,dir);
+        set(entity+17652,span);set(entity+17660,climb);set(entity+176,-climb);
+        run(sub_8BF14100,dt);
+        fc24::Rush r{float(span),climb};float vx,vy;
+        r.velocity(left,dir,dt,vx,vy);
+        if(vx!=get(entity+172)||vy!=get(entity+176))fprintf(stderr,"case %d r %d span %d x %.9g/%.9g y %.9g/%.9g\n",rushes,left,span,vx,get(entity+172),vy,get(entity+176));
+        assert(vx==get(entity+172)&&vy==get(entity+176));
+        assert(r.climb==get(entity+17660));
+        assert(load<uint32_t>(entity+17608)==(left<80?6u:5u));
+        ++rushes;
+    }
+    for(int dir:{-1,1})for(int variant=0;variant<5;++variant){
+        config(6,0,dir,200,400);
+        put<uint8_t>(entity+17676,variant);
+        run(sub_8BF13888);
+        assert(load<uint8_t>(entity+17677)==fc24::hops(variant));
+        assert(load<uint32_t>(anim)==6);
+        put<uint8_t>(anim+40,1);
+        run(sub_8BF13888);
+        assert(get(entity+172)==fc24::hopSpeed(fc24::hops(variant),dir) && get(entity+176)==-200);
+    }
+    printf("PASS DLL rush velocity cases=%d jump variants=10\n",rushes);
+    std::vector<Shot> samples;
+    auto verify=[&](const Shot& a,const Shot& b){
+        assert(a.flags==b.flags && a.left==b.left);
+        assert(a.x==b.x && a.y==b.y);
+        assert(std::abs(a.u-b.u)<.0002f && std::abs(a.v-b.v)<.0002f);
+        samples.push_back(a);
+    };
+    for(mode=0;mode<2;++mode)for(int flags:{0,1,16,17})for(float dir:{1.f,-1.f}){
+        setup();
+        set(entity+164,200);set(entity+168,500);set(entity+17704,dir);
+        put<uint32_t>(entity+17648,flags);
+        run(sub_8BF13348);
+        assert(load<uint32_t>(anim+132)==3);
+        for(int i=0;i<4;++i){put<uint32_t>(anim+140,i);run(sub_8BF13348);}
+        assert(out.empty() && load<uint32_t>(entity+17608)==1);
+        put<uint32_t>(anim+140,4);
+        for(int j=0;j<60;++j){
+            auto last=out.size();run(sub_8BF13348);
+            if(j!=18 && !(j==31 && (flags&16))){assert(last==out.size());continue;}
+            const bool both=bool(flags&1)==(j==31);
+            int n=mode?7:5;
+            assert(out.size()==last+(both?2:1)*n);
+            fc24::volley(200,500,int(dir),mode,flags,j==31,[&](const Shot& s){verify(out.at(last++),s);});
+            assert(last==out.size());
+        }
+    }
+    int makuCount=0;
+    makuShot=true;
+    for(mode=0;mode<2;++mode)for(int dir:{-1,1})for(float dt:{1.f/30,1.f/60,1.f/120}){
+        config(8,0,dir,200,100);
+        set(entity+168,500);
+        run(sub_8BF13F30,dt);
+        assert(load<uint32_t>(anim)==9);
+        put<uint8_t>(anim+40,1);
+        run(sub_8BF13F30,dt);
+        float wait=mode?1.f:1.5f;
+        do{run(sub_8BF13F30,dt);wait-=dt;}while(wait>0);
+        assert(load<uint8_t>(entity+17804)==1);
+        fc24::Curtain curtain;
+        curtain.begin(200+dir*8,456,dir,mode);
+        for(int age=0;age<390;++age){
+            size_t n=out.size();
+            run(sub_8BF125B8,dt);
+            curtain.tick(dt,[&](const Shot& s){
+                auto& a=out.at(n++);
+                assert(a.left==s.left && a.flags==s.flags);
+                if(std::abs(a.x-s.x)>.0001f || std::abs(a.y-s.y)>.0001f)fprintf(stderr,"case %d age %d mode %d x %f/%f y %f/%f u %f/%f v %f/%f\n",makuCount,age,mode,a.x,s.x,a.y,s.y,a.u,s.u,a.v,s.v);
+                assert(std::abs(a.x-s.x)<.0002f && std::abs(a.y-s.y)<.0002f);
+                assert(std::abs(a.u-s.u)<.0002f && std::abs(a.v-s.v)<.0002f);
+                ++makuCount;
+            });
+            assert(n==out.size() && curtain.active()==bool(load<uint8_t>(entity+17804)));
+            if(curtain.angle!=get(entity+17836))fprintf(stderr,"i %d angle %.9g v %.9g dt %.9g dir %d type %d rate %.9g\n",age,curtain.angle,get(entity+17836),dt,dir,mode,get(entity+17840));
+            assert(curtain.angle==get(entity+17836));
+            if(!curtain.active())break;
+            assert(age<389);
+        }
+    }
+    printf("PASS DLC transition cases=%d threshold=1680 maku submissions=%d\n",transitions,makuCount);
+    int steps=0;
+    for(bool maku:{false,true})for(float dt:{1.f/30,1.f/60,1.f/120})for(const auto& s:samples){
+        setup();
+        set(entity+92,s.x);set(entity+96,s.y);set(entity+100,s.u);set(entity+104,s.v);
+        put(entity+540,s.left);put(entity+644,s.flags);
+        run(maku?sub_85691AC8:sub_85611AE0);
+        auto b=fc24::Velocity::launch(s,maku);
+        for(int i=0;i<370;++i){
+            run(maku?sub_85691C70:sub_85611C90,dt);
+            bool active=maku?b.makuTick(dt):b.fireTick(s,dt);
+            assert((load<uint32_t>(entity+792)==1)==active);
+            if(!active)break;
+            float k=maku?b.scale:1.f;
+            assert(std::abs(get(entity+100)-b.u*k)<.001f);
+            assert(std::abs(get(entity+104)-b.v*k)<.001f);
+            ++steps;
+            assert(i<369);
+        }
+    }
+    printf("PASS DLC attack state fixtures=16 fire submissions=%zu Fire+Maku velocity steps=%d\n",
+           samples.size(),steps);
+}

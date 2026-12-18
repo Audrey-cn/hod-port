@@ -1,0 +1,23 @@
+hard=0 chapter=1 entry=3056,1728 goal=3312,1776 at=3305.14,1776 reached=1
+hard=1 chapter=1 entry=3056,1728 goal=3312,1776 at=3305.14,1776 reached=1
+hard=0 chapter=2 entry=2016,1152 goal=2288,1200 at=2281.64,1200 reached=1
+hard=1 chapter=2 entry=2016,1152 goal=2288,1200 at=2281.64,1200 reached=1
+hard=0 chapter=3 entry=1920,600 goal=1920,1056 at=1920,1056 reached=1
+hard=1 chapter=3 entry=1920,600 goal=1920,1056 at=1920,1056 reached=1
+hard=0 chapter=4 entry=3088,624 goal=3568,624 at=3561.48,624 reached=1
+hard=1 chapter=4 entry=3088,624 goal=3568,624 at=3561.48,624 reached=1
+hard=0 chapter=5 entry=1792,624 goal=2108,624 at=2100.55,624 reached=1
+hard=1 chapter=5 entry=1792,624 goal=2108,624 at=2100.55,624 reached=1
+hard=0 chapter=6 entry=624,496 goal=320,496 at=326.999,496 reached=1
+hard=1 chapter=6 entry=624,496 goal=320,496 at=326.999,496 reached=1
+hard=0 chapter=7 entry=3104,576 goal=2816,624 at=2823.52,624 reached=1
+hard=1 chapter=7 entry=3104,576 goal=2816,624 at=2823.52,624 reached=1
+hard=0 chapter=8 entry=448,2400 goal=832,2400 at=825.029,2400 reached=1
+hard=1 chapter=8 entry=448,2400 goal=832,2400 at=825.029,2400 reached=1
+hard=0 chapter=9 entry=3856,1024 goal=3328,1056 at=3334.63,1056 reached=1
+hard=1 chapter=9 entry=3856,1024 goal=3328,1056 at=3334.63,1056 reached=1
+hard=0 chapter=10 entry=728,560 goal=368,560 at=374.897,560 reached=1
+hard=1 chapter=10 entry=728,560 goal=368,560 at=374.897,560 reached=1
+hard=0 chapter=11 entry=3952,528 goal=3952,768 at=3952,768 reached=1
+hard=1 chapter=11 entry=3952,528 goal=3952,768 at=3952,768 reached=1
+layouts=22 rails=145 linked_rails=22 devices_with_parent=150 gates=160 masks=12 cell_groups=116 transport=56/56

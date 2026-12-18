@@ -1,0 +1,44 @@
+# x y dx dy budget flags [beam_width action_ticks]
+# room 33, after the 822-tick route prefix
+1128 1872 10 0 140 g
+1144 1792 14 0 140 g
+1192 1728 10 0 140 g
+1264 1728 10 0 100 g
+# room 34, chain both hooks across the pit
+1408 1732 3 5 150 m
+1616 1732 3 5 150 m
+1712 1728 12 0 140 gm
+# room 35, wait for the rotor and fight before leaving via the upper ledge
+2160 1648 12 0 460 gs 44 7
+# rooms 22, 21 and 20, circle back west
+2144 1568 12 0 140 g
+2128 1488 12 0 120 g
+2072 1424 12 0 120 g
+1992 1312 10 15 120 -
+1912 1232 16 0 150 g
+1864 1168 12 0 150 g
+1744 1152 10 0 150 g
+# room 16, stand on the small platform then climb out to room 17
+1400 1184 12 0 320 g
+1136 1112 16 0 280 g
+1200 1040 20 0 130 g
+1248 960 8 0 130 g
+1632 992 24 0 330 g
+2016 960 20 0 330 g
+# room 14, launch west into the opening above the pendulum
+2192 900 1 1 230 m
+1960 704 24 0 190 gm 48 7
+# room 10 to room 6, chain upper hooks
+1856 640 18 0 160 g
+1952 576 20 0 160 g
+2144 608 20 0 200 g
+2192 532 1 1 90 m
+2192 436 1 1 90 m
+2112 352 12 0 130 gm
+# rooms 7, 1, 2, 3 and 4, cross the lift shaft and land on Fafni's floor
+1912 320 18 0 230 g
+1968 240 12 0 120 gs 44 7
+2232 240 12 0 300 g
+2448 224 8 0 220 g
+2848 192 20 0 350 g
+3136 364 22 0 270 g

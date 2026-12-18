@@ -1,0 +1,32 @@
+private/probe-arm64: ELF 64-bit LSB pie executable, ARM aarch64, version 1 (SYSV), dynamically linked, interpreter /system/bin/linker64, stripped
+invalid=PASS restarts=40
+partial EOF, protocol mismatch, oversize, wrong code refused, listener recovered
+stage=2 hard=0 cleared=1 owner=1 dual=11 ticks=66 awards=262222,262244 digest=f4e4ff19a2ad2541
+content end=10 ticks=0 reason=地图、装备或版本不一致 end=10 ticks=0 reason=地图、装备或版本不一致
+desync end=10 ticks=32 reason=帧序或游戏状态不一致 end=10 ticks=32 reason=帧序或游戏状态不一致
+leave leave=1 end=9 ticks=6 reason=对方已离开房间
+input stall, custom gear and held edge edge=1 digest=b7d00b141c0b5d7b
+timeout end=9 ticks=2 reason=对方已离开房间 end=10 ticks=0 reason=等待本机游戏超时
+stage=0 hard=0 cleared=1 owner=1 dual=11 ticks=903 awards=852004,262237 digest=e93c7b19329d4ddb
+stage=0 hard=1 cleared=1 owner=1 dual=11 ticks=903 awards=262361,262256 digest=dd12e5c5314c7241
+stage=1 hard=0 cleared=1 owner=1 dual=11 ticks=66 awards=262297,262170 digest=cc86867e105766bc
+stage=1 hard=1 cleared=1 owner=1 dual=11 ticks=66 awards=262333,196659 digest=a94e43bef08f2782
+stage=2 hard=0 cleared=1 owner=1 dual=11 ticks=66 awards=262222,262244 digest=f4e4ff19a2ad2541
+stage=2 hard=1 cleared=1 owner=1 dual=11 ticks=66 awards=262189,262188 digest=102128078451e9e5
+stage=3 hard=0 cleared=1 owner=1 dual=11 ticks=66 awards=262222,851968 digest=88de5e4db0a93893
+stage=3 hard=1 cleared=1 owner=1 dual=11 ticks=66 awards=262358,196724 digest=e7a209e479acb434
+stage=4 hard=0 cleared=1 owner=1 dual=11 ticks=66 awards=262207,196618 digest=57729962c7c66de2
+stage=4 hard=1 cleared=1 owner=1 dual=11 ticks=66 awards=196626,262353 digest=2aa9614dd6421bed
+stage=5 hard=0 cleared=1 owner=1 dual=11 ticks=138 awards=262225,262364 digest=69781ffc5361413f
+stage=5 hard=1 cleared=1 owner=1 dual=11 ticks=138 awards=262283,262352 digest=9da0cef3470f6b3e
+stage=6 hard=0 cleared=1 owner=1 dual=11 ticks=66 awards=196738,196695 digest=4c3843167a3b3012
+stage=6 hard=1 cleared=1 owner=1 dual=11 ticks=66 awards=262352,196687 digest=6361f679e8e538d1
+stage=7 hard=0 cleared=1 owner=1 dual=11 ticks=66 awards=262155,196632 digest=f3c39c7aa96c01d6
+stage=7 hard=1 cleared=1 owner=1 dual=11 ticks=66 awards=262367,196722 digest=6c74010f2328dadf
+stage=8 hard=0 cleared=1 owner=1 dual=11 ticks=66 awards=262382,262382 digest=edf8b4907ca68d81
+stage=8 hard=1 cleared=1 owner=1 dual=11 ticks=66 awards=262280,196722 digest=4849439fce5270e6
+stage=9 hard=0 cleared=1 owner=1 dual=11 ticks=102 awards=262151,196630 digest=3f43cbc537b84cc1
+stage=9 hard=1 cleared=1 owner=1 dual=11 ticks=102 awards=196687,262151 digest=b9abf560ae498478
+stage=10 hard=0 cleared=1 owner=1 dual=11 ticks=66 awards=196630,196630 digest=a27eb83c91fcd0e7
+stage=10 hard=1 cleared=1 owner=1 dual=11 ticks=66 awards=262367,262367 digest=59708abb627b7935
+PASS 11 chapters x 2 difficulties, 44 verified awards plus fragmented run, mismatch, stall, exit and timeout

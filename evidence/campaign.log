@@ -1,0 +1,11 @@
+stage=2 hero=0 skill=1674 spawn=3944,2336 room=81 visited=34 fight=8287 killed=9151 gold=9165 hp=283 attacks=24 casts=8 slides=0 hooks=2 chests=1 reward=196650 digest=5921a251b420d1f5
+stage=3 hero=0 skill=1674 spawn=200,2160 room=28 visited=10 fight=241 killed=2173 gold=6273 hp=272 attacks=25 casts=8 slides=0 hooks=9 chests=1 reward=262336 digest=54f13d57f02368e8
+stage=4 hero=0 skill=1674 spawn=366,2336 room=90 visited=4 fight=1146 killed=2267 gold=2268 hp=252 attacks=29 casts=8 slides=0 hooks=0 chests=1 reward=262244 digest=7f1b1caab06c6d66
+stage=5 hero=0 skill=1674 spawn=186,2160 room=39 visited=16 fight=4039 killed=5803 gold=5815 hp=173 attacks=54 casts=8 slides=0 hooks=15 chests=1 reward=196656 digest=ac97e760b436c22b
+stage=6 hero=1 skill=1855 spawn=208,2032 room=35 visited=31 fight=7479 killed=9182 gold=9197 hp=52 attacks=49 casts=3 slides=0 hooks=0 chests=1 reward=196698 digest=f3832a27d7e4b258
+stage=7 hero=1 skill=1852 spawn=244,2096 room=1 visited=20 fight=10812 killed=12105 gold=12150 hp=238 attacks=41 casts=10 slides=0 hooks=8 chests=1 reward=262201 digest=3fbca935060861c7
+stage=8 hero=0 skill=1655 spawn=3024,352 room=5 visited=32 fight=13652 killed=15431 gold=15541 hp=8 attacks=91 casts=2 slides=82 hooks=0 chests=1 reward=262157 digest=4840f7ef3dded007
+stage=9 hero=0 skill=1674 spawn=240,2816 room=40 visited=18 fight=7836 killed=9398 gold=9412 hp=171 attacks=44 casts=8 slides=0 hooks=2 chests=1 reward=196662 digest=3126b227be69f212
+stage=10 hero=1 skill=1852 spawn=192,3200 room=50 visited=37 fight=20148 killed=21486 gold=21546 hp=91 attacks=89 casts=10 slides=0 hooks=7 chests=1 reward=262150 digest=6ecac6d2e6bff8d1
+stage=11 hero=0 skill=1674 spawn=368,2432 room=40 visited=31 fight=19082 killed=20740 gold=20814 hp=126 attacks=152 casts=8 slides=99 hooks=0 chests=1 reward=196630 digest=b230beae0410b5ce
+pass=10 ticks=112181 replay=2 viewChecks=1800

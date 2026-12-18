@@ -1,0 +1,25 @@
+check26 stage=2 hero=0 skill=1674 spawn=3944,2336 room=81 visited=34 fight=8287 killed=9151 gold=9165 hp=283 attacks=24 casts=8 slides=0 hooks=2 chests=1 reward=196650 digest=5921a251b420d1f5
+check26 stage=3 hero=0 skill=1674 spawn=200,2160 room=28 visited=10 fight=241 killed=2173 gold=6273 hp=272 attacks=25 casts=8 slides=0 hooks=9 chests=1 reward=262336 digest=54f13d57f02368e8
+all26 set=0 seats=6 ticks=420 sp0=71/100/310/18 sp1=71/101/280/4 sp2=71/71/250/6 trajectory=37cbc3b2637e217c
+all26 set=1 seats=6 ticks=420 sp3=71/74/262/28 sp4=71/133/280/8 sp5=71/148/310/8 trajectory=55f87c3834b01006
+all26 set=2 seats=6 ticks=420 sp6=71/84/250/2 sp7=71/71/367/22 sp8=71/72/149/44 trajectory=9e2daf6c79b96fea
+check26 stage=4 hero=0 skill=1674 spawn=366,2336 room=90 visited=4 fight=1146 killed=2267 gold=2268 hp=252 attacks=29 casts=8 slides=0 hooks=0 chests=1 reward=262244 digest=7f1b1caab06c6d66
+check26 stage=5 hero=0 skill=1674 spawn=186,2160 room=39 visited=16 fight=4039 killed=5803 gold=5815 hp=173 attacks=54 casts=8 slides=0 hooks=15 chests=1 reward=196656 digest=ac97e760b436c22b
+party26 stage=6 seats=6 tick=3350 spawnPairs=2 blue=995 down=3118 bone=3259 revived=3263 fusion=3286 release=3334 digest=d73dad81b9c79e52
+check26 stage=6 hero=1 skill=1855 spawn=208,2032 room=35 visited=31 fight=7479 killed=9182 gold=9197 hp=52 attacks=49 casts=3 slides=0 hooks=0 chests=1 reward=196698 digest=f3832a27d7e4b258
+check26 stage=7 hero=1 skill=1852 spawn=244,2096 room=1 visited=20 fight=10812 killed=12105 gold=12150 hp=238 attacks=41 casts=10 slides=0 hooks=8 chests=1 reward=262201 digest=3fbca935060861c7
+check26 stage=8 hero=0 skill=1655 spawn=3024,352 room=5 visited=32 fight=13652 killed=15431 gold=15541 hp=8 attacks=91 casts=2 slides=82 hooks=0 chests=1 reward=262157 digest=4840f7ef3dded007
+check26 stage=9 hero=0 skill=1674 spawn=240,2816 room=40 visited=18 fight=7836 killed=9398 gold=9412 hp=171 attacks=44 casts=8 slides=0 hooks=2 chests=1 reward=196662 digest=3126b227be69f212
+check26 stage=10 hero=1 skill=1852 spawn=192,3200 room=50 visited=37 fight=20148 killed=21486 gold=21546 hp=91 attacks=89 casts=10 slides=0 hooks=7 chests=1 reward=262150 digest=6ecac6d2e6bff8d1
+check26 stage=11 hero=0 skill=1674 spawn=368,2432 room=40 visited=31 fight=19082 killed=20740 gold=20814 hp=126 attacks=152 casts=8 slides=99 hooks=0 chests=1 reward=196630 digest=b230beae0410b5ce
+check26 PASS replay=10 saved=10 elapsed_ms=425
+sp26 id=0 age=86 components=18
+sp26 id=1 age=103 components=4
+sp26 id=2 age=102 components=6
+sp26 id=3 age=75 components=16
+sp26 id=4 age=134 components=8
+sp26 id=5 age=143 components=8
+sp26 id=6 age=92 components=2
+sp26 id=7 age=159 components=22
+sp26 id=8 age=87 components=40
+sp26 rendered gl=0

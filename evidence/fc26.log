@@ -1,0 +1,3 @@
+PASS DLL rush velocity cases=810 jump variants=10
+PASS DLC transition cases=24808 threshold=1680 maku submissions=666
+PASS DLC attack state fixtures=16 fire submissions=216 Fire+Maku velocity steps=203904

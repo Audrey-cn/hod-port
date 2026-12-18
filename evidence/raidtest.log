@@ -1,0 +1,12 @@
+gap=lowest hurt point above ground, floor=standing/crouching heroes, idle=single+second jump heroes, aN=stationary hits/live bolts
+1 puppet room=37 foot=(2288,1200) stand=(2128,1200) gap0=23 melee=12 floor=12 idle=12+0 jump=124 a1=1/3 a2=1/3 fired=6 passed
+2 last room=16 foot=(2400,1984) stand=(2240,1984) gap0=0 melee=12 floor=12 idle=10+0 jump=134 groundedOnly=1 groundedOnly=4 a1=1/1 a2=1/3 fired=4 passed
+3 brau room=26 foot=(3695,623) stand=(3536,624) gap0=1 melee=12 floor=12 idle=12+0 jump=124 a1=1/5 a2=1/5 fired=10 passed
+4 death room=9 foot=(2106,622) stand=(1944,624) gap0=23 melee=12 floor=12 idle=12+0 jump=134 a1=1/5 a2=1/5 fired=10 passed
+5 x1dr00 room=2 foot=(320,496) stand=(480,496) gap0=69 melee=12 floor=0 idle=12+0 jump=134 a1=1/3 a2=1/3 gap1=40 melee=12 floor=7 idle=12+0 jump=134 a4=1/3 a5=1/3 gap2=44 melee=12 floor=7 idle=12+0 jump=134 a7=1/3 a8=1/3 fired=18 passed
+6 asyu room=4 foot=(2824,624) stand=(2984,624) gap0=0 melee=12 floor=12 idle=12+0 jump=124 a1=1/3 a2=3/3 fired=6 passed
+7 DLL_Region room=39 foot=(831,2400) stand=(672,2400) gap0=9 melee=12 floor=12 idle=12+0 jump=134 fired=0 passed
+8 DLL_PsBeel room=12 foot=(3356,1056) stand=(3192,1056) gap0=26 melee=12 floor=12 idle=12+0 jump=134 fired=0 passed
+9 DLL_FcDracula room=7 foot=(368,560) stand=(528,560) gap0=39 melee=12 floor=9 idle=12+0 jump=134 a1=2/5 a1=3/7 gap1=39 melee=12 floor=9 idle=12+0 jump=134 a4=0/3 a4=0/3 fired=0 passed
+10 DLL_Ryukotsu room=11 foot=(4128,768) stand=(3968,768) gap0=0 melee=12 floor=12 idle=9+0 jump=134 groundedOnly=1 groundedOnly=3 groundedOnly=4 fired=0 passed
+forms=13 cycles=26 casts=26 shots=822 blocked=0 errors=0

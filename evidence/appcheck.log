@@ -1,0 +1,11 @@
+PASS chest edges, locked final, tower supports, mirror, gates
+spawn 400.0 2352.0 view 80.0 2072.0 lights 20 books 4 enemies 8
+60s clock, 30/60/90/120/144Hz and latched input passed
+150ms catch-up, short tap, held direction and overflow release PASS
+90 Hz motion pass: 90 distinct positions including start, 60 simulation steps, same endpoint
+pause + wake did not borrow game time
+air strike 1
+hit 1 hp=303 first mob 599.0 player 553.5
+contact hp=279
+ramp 977.5 2320.0
+crouch, aerial, pickup, all-map extent, time limit PASS

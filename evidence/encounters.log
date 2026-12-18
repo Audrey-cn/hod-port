@@ -1,0 +1,21 @@
+chapter=2 hard=0 tick=273 forms=1 bolts=3
+chapter=2 hard=1 tick=273 forms=1 bolts=3
+chapter=3 hard=0 tick=273 forms=1 bolts=1
+chapter=3 hard=1 tick=273 forms=1 bolts=1
+chapter=4 hard=0 tick=273 forms=1 bolts=10
+chapter=4 hard=1 tick=273 forms=1 bolts=10
+chapter=5 hard=0 tick=273 forms=1 bolts=10
+chapter=5 hard=1 tick=273 forms=1 bolts=10
+chapter=6 hard=0 tick=345 forms=3 bolts=6
+chapter=6 hard=1 tick=345 forms=3 bolts=6
+chapter=7 hard=0 tick=273 forms=1 bolts=6
+chapter=7 hard=1 tick=273 forms=1 bolts=6
+chapter=8 hard=0 tick=273 forms=1 bolts=5
+chapter=8 hard=1 tick=273 forms=1 bolts=5
+chapter=9 hard=0 tick=273 forms=1 bolts=8
+chapter=9 hard=1 tick=273 forms=1 bolts=8
+chapter=10 hard=0 tick=309 forms=2 bolts=5
+chapter=10 hard=1 tick=309 forms=2 bolts=5
+chapter=11 hard=0 tick=273 forms=1 bolts=1
+chapter=11 hard=1 tick=273 forms=1 bolts=0
+PASS arena=20 eligibility_draws=339456 unique_rewards=429

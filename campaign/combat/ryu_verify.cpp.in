@@ -1,0 +1,57 @@
+#include "probe.hpp"
+#include "../../encounter/ryu.hpp"
+namespace {
+struct Samples{
+    unsigned seed;int cursor=0;
+    unsigned next(){++cursor;seed=1664525u*seed+1013904223u;return seed;}
+};
+Samples trace{};
+void sub_8BF12550(PPCContext&,uint8_t*){}
+void sub_8BF119F0(PPCContext&,uint8_t*){}
+void sub_8BF17128(PPCContext&,uint8_t*){std::abort();}
+void sub_8BF15210(PPCContext&,uint8_t*){std::abort();}
+void sub_8BF14D08(PPCContext&,uint8_t*){std::abort();}
+void sub_8BF14858(PPCContext&,uint8_t*){std::abort();}
+void sub_8BF14800(PPCContext&,uint8_t*){std::abort();}
+void sub_8BF15138(PPCContext&,uint8_t*){}
+void sub_8BF14AE8(PPCContext&,uint8_t*){}
+void callback(PPCContext& c,unsigned code){
+    switch(code){
+        case 2004:c.r3.u64=trace.next();break;
+        case 156:case 796:case 748:break;
+        case 600:c.f1.f64=get(entity+17476);break;
+        case 604:c.f1.f64=1000;break;
+        default:external(c,code);
+    }
+}
+#undef REX_CALL_INDIRECT_FUNC
+#define REX_CALL_INDIRECT_FUNC(v) callback(ctx,v)
+/* LOCAL_FUNCTIONS */
+}
+#include "probe_setup.hpp"
+int main(){
+    while(auto p=word())for(auto n=word();n--;){int v=getchar();assert(v>=0);constants.emplace(p++,v);}
+    int decisions=0;
+    for(int phase=0;phase<3;++phase)for(mode=0;mode<2;++mode)
+    for(int old=0;old<5;++old)for(int streak=0;streak<4;++streak)
+    for(int flag=0;flag<2;++flag)for(int hp:{300,400,680})for(int px:{3900,4128,4200})
+    for(int x:{3990,4055,4128})for(unsigned seed=0;seed<16;++seed){
+        setup();
+        for(unsigned v:{156,796,748,600,604})put(vt+v,v);
+        put(entity+17392,2004u);set(entity+17476,hp);
+        put(entity+17608,old);put(entity+17616,streak);
+        put<uint8_t>(entity+17636,flag);
+        set(entity+156,px);set(entity+164,x);
+        trace={seed*1321};auto r=trace;
+        run(phase==0?sub_8BF13138:phase==1?sub_8BF13A38:sub_8BF14140);
+        raid23::Ryu ai;ai.phase=phase;ai.enhanced=mode;ai.last=old;ai.streak=streak;ai.variant=flag;
+        int action=ai.choose(r,px,x,hp,1000);
+        if(load<uint32_t>(entity+17604)!=unsigned(action)||float(ai.facing)!=get(entity+17640)||trace.cursor!=r.cursor||load<uint32_t>(entity+17616)!=unsigned(ai.streak)){
+            fprintf(stderr,"phase=%d mode=%d old=%d streak=%d flag=%d hp=%d px=%d x=%d seed=%u expected=%u dir=%.1f calls=%d count=%u actual=%d dir=%d calls=%d count=%d\n",phase,mode,old,streak,flag,hp,px,x,seed,load<uint32_t>(entity+17604),get(entity+17640),trace.cursor,load<uint32_t>(entity+17616),action,ai.facing,r.cursor,ai.streak);
+            return 1;
+        }
+        if(!phase&&action==3)assert(load<uint8_t>(entity+17632)==ai.variant);
+        ++decisions;
+    }
+    printf("PASS Ryukotsu selectors=%d\n",decisions);
+}

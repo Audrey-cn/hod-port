@@ -1,0 +1,27 @@
+stage=0 hard=0 field=0 locks=0
+stage=0 hard=1 field=0 locks=0
+stage=1 hard=0 field=48 locks=0
+stage=1 hard=1 field=51 locks=0
+stage=2 hard=0 field=30 locks=0
+stage=2 hard=1 field=30 locks=0
+stage=3 hard=0 field=39 locks=0
+stage=3 hard=1 field=39 locks=0
+stage=4 hard=0 field=57 locks=0
+stage=4 hard=1 field=57 locks=0
+stage=5 hard=0 field=58 locks=0
+stage=5 hard=1 field=58 locks=0
+stage=6 hard=0 field=73 locks=0
+stage=6 hard=1 field=73 locks=0
+stage=7 hard=0 field=52 locks=0
+stage=7 hard=1 field=54 locks=0
+stage=8 hard=0 field=35 locks=0
+stage=8 hard=1 field=45 locks=0
+stage=9 hard=0 field=143 locks=5
+stage=9 hard=1 field=143 locks=5
+stage=10 hard=0 field=80 locks=4
+  hits=50 hp=0 gate=1480 boss=-1
+  collapse=46 boss gate=1527 tick=1527
+stage=10 hard=1 field=80 locks=4
+  hits=50 hp=0 gate=1480 boss=-1
+  collapse=46 boss gate=1527 tick=1527
+PASS 22 layouts, 18 initially locked enemySwitch objects

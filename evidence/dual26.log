@@ -1,0 +1,6 @@
+PASS P14 proximity/timing=50 Water of Life=300 death transitions=2
+PASS P14 dual pairs=144 roles=2 MP boundaries=1152 dispatches=864 power+interval=288
+PASS P14 Soma HP base and bonus recovery cases=6
+PASS P14 Soma request hold/release/new edge/accept, MP, interpolation and shot dispatches=288
+PASS P14 controllers=6 spawn ticks=92 ray directions=29 circle probes=540 base knife launches=2, state 1, widths 0/4/7. Standalone collision probes 5/6.
+PASS P14 Glyph Globus two projectiles, offset, velocity and lifetime, mirrored directions

@@ -1,0 +1,166 @@
+    // Exactly one atlas change per set of parts. Rotate around each OPD
+    // origin, including its pivot offset and the selected facing direction.
+    void rotated(const Play& p,const Sheet& a,int action,int tick,float x,float y,int dir,float radians,float scale=1,float opacity=1){
+        if(radians==0&&scale==1&&opacity==1){actor(p,a,action,tick,x,y,dir);return;}
+        const auto* f=a.frame(action,tick);
+        if(!f)return;
+        float cx=x-viewX,cy=y-viewY;
+        float radius=float(std::abs(f->dx)+std::abs(f->dy)+f->w+f->h);
+        if(cx < -radius||cy < -radius||cx>width+radius||cy>height+radius)return;
+        if(bound!=a.t.id){flush();bound=a.t.id;}
+        float c=std::cos(radians),s=std::sin(radians);
+        auto vertex=[&](int u,int v){
+            float dx=(f->dx+u)*dir,dy=(f->dy+v)*scale;
+            return Vertex{(cx+dx*c-dy*s)/width,(cy+dx*s+dy*c)/height,
+                float(f->x+u)/a.t.w,float(f->y+v)/a.t.h,{1,1,1,opacity}};
+        };
+        auto tl=vertex(0,0),tr=vertex(f->w,0),br=vertex(f->w,f->h),bl=vertex(0,f->h);
+        batch.insert(batch.end(),{tl,tr,br,tl,br,bl});
+    }
+    void machinery(const Play& p){
+        using stage20::Kind;
+        using stage20::Mechanisms;
+        if(p.machines.visible(viewX,viewY,width,height)){
+            p.machines.draw(p.props,p.ticks,[&](int action,int age,float x,float y,int dir,float angle){
+                if(x<viewX-416||x>viewX+width+416||y<viewY-512||y>viewY+height+512)return;
+                rotated(p,machineSheet,action,age,x,y,dir,angle);
+            });
+        }
+        for(const auto& a:p.props.list){
+            float x=a.x,y=a.y;
+            int t=p.ticks,age=t-a.start;
+            float margin=a.kind==Kind::Fire?float(p.props.pillars[a.targetX].length+64):a.kind==Kind::Hammer?1500.f:a.kind==Kind::Mask?816.f:a.kind==Kind::Cells?896.f:432.f;
+            if(x<viewX-margin||y<viewY-margin||x>viewX+width+margin||y>viewY+height+margin)continue;
+            auto sprite=[&](int id,int frame){actor(p,mechanisms,id,frame,x,y);};
+            switch(a.kind){
+            case Kind::Lever:{
+                bool on=a.initial!=(a.start>=0);
+                float f=a.thrown<0?1.f:stage20::SwitchDrive::pose(false,t-a.thrown);
+                if(!on)f=1-f;
+                sprite(f<.25f?25:f<.75f?26:27,0);sprite(24,0);break;
+            }
+            case Kind::Plate:{
+                float f=a.thrown<0?0:stage20::SwitchDrive::pose(true,t-a.thrown);
+                if(f<1)y+=4*f;
+                sprite(f<1?28:29,0);break;
+            }
+            case Kind::Horizontal:
+            case Kind::Gate:{
+                if(a.kind==Kind::Gate&&a.type==3)break;
+                int d=Mechanisms::rise(a,t);
+                if(d>=a.extent)break;
+                bool horizontal=a.kind==Kind::Horizontal;
+                auto& sheet=(horizontal||a.subtype)?deviceSheet:mechanisms;
+                if(const auto* f=sheet.frame(horizontal?(a.extent==320?37:38):36,0)){
+                    int w=horizontal?std::min(f->w,a.extent-d):f->w;
+                    int h=horizontal?f->h:std::min(f->h,a.extent-d);
+                    int offset=a.travel>0||horizontal?0:f->h-h;
+                    blit(sheet.t,x-viewX+f->dx+(horizontal?d:0),y-viewY+f->dy+(!horizontal&&a.travel>0?d:0),w,h,
+                         f->x,f->y+offset,w,h);
+                }
+                break;
+            }
+            case Kind::Chest:
+                if(a.type==4){
+                    if(!p.defeated())break;
+                    y+=32;
+                }
+                // The source has six colored banks. Type 6 previously aliased
+                // the first lever frame, so use the common chest pose.
+                sprite(4*std::clamp(a.type,0,5)+(a.start<0?0:age<69&&!p.cleared?1:3),a.start<0?0:age);
+                if(a.start>=0&&age<55)sprite(35,age);
+                break;
+            case Kind::Mirror:
+                if(a.type==2)actor(p,deviceSheet,24,t,x,y);else sprite(31,t);
+                sprite(35,t);break;
+            case Kind::Hook:sprite(32,t);break;
+            case Kind::Gear:sprite(40+a.type,t);break;
+            case Kind::Cog:rotated(p,mechanisms,84,0,x,y,1,Mechanisms::angle(a,t));break;
+            case Kind::Bell:rotated(p,mechanisms,30,0,x,y,1,Mechanisms::angle(a,t));break;
+            case Kind::Pendulum:{
+                float angle=Mechanisms::angle(a,t),d=Mechanisms::length(a);
+                rotated(p,mechanisms,66+a.type,0,x,y,1,angle);
+                actor(p,mechanisms,a.type>=3?65:64,0,x-d*std::sin(angle),y+d*std::cos(angle));
+                break;
+            }
+            case Kind::Rotor:{
+                auto angle=Mechanisms::angle(a,t);
+                for(int i=0;i<(a.type?2:4);i++,angle+=a.type?3.14159265f:1.57079633f)
+                    rotated(p,mechanisms,80+(i%3),0,x,y,1,angle);
+                break;
+            }
+            case Kind::Fire:{
+                float angle=a.type==1?3.141593f:a.type==2?-1.570796f:a.type==3?1.570796f:0;
+                rotated(p,mechanisms,76,t,x,y,1,angle);
+                const auto& emitter=p.props.pillars[a.targetX];
+                int vx=stage20::Pillar::dx[a.type],vy=stage20::Pillar::dy[a.type];
+                for(auto& s:emitter.plume)if(s.live&&s.opacity>0){
+                    float px=emitter.x+int(s.travel*vx)-s.jitter*vy;
+                    float py=emitter.y+int(s.travel*vy)+s.jitter*vx;
+                    rotated(p,mechanisms,72+s.action,t,px,py,s.flip?-1:1,angle,s.scale,s.opacity);
+                }
+                break;
+            }
+            case Kind::Cells:
+                if(auto f=deviceSheet.frame(14+a.type,0)){
+                    float l=x-a.extent*.5f-viewX,top=y-a.extent*.5f-viewY;
+                    for(int j=0;j<a.targetY;++j)for(int i=0;i<a.targetX;++i)
+                        blit(deviceSheet.t,l+i*a.extent,top+j*a.extent,a.extent,a.extent,f->x,f->y,f->w,f->h);
+                }
+                break;
+            case Kind::Mask:
+                if(a.start<0){
+                    int key=1000+a.type*64+a.subtype*2;
+                    actor(p,deviceSheet,key,0,x,y);
+                    actor(p,deviceSheet,key+1,0,x,y);
+                }
+                break;
+            case Kind::Painting:
+                actor(p,deviceSheet,20,0,x,y);
+                actor(p,deviceSheet,21+(t/8)%2,0,x,y-90);
+                break;
+            case Kind::Frame:
+                actor(p,mechanisms,35,t,x,y+24);
+                break;
+            case Kind::Turn:
+                actor(p,deviceSheet,0,a.start<0?0:std::max(0,stage20::TurnDrive::frame(age,a.targetX)),x,y);
+                break;
+            case Kind::Crumble:
+                if(a.start<0||age>=180||age<36)actor(p,deviceSheet,2+a.type,a.start<0||age>=180?0:age,x,y+8);
+                break;
+            case Kind::Crate:actor(p,deviceSheet,5,0,x,y);break;
+            case Kind::Maiden:actor(p,deviceSheet,a.start<0||age>=90?7:age<45?10:9,age,x,y);break;
+            case Kind::Lamp:actor(p,deviceSheet,11+(t/12)%2,0,x,y);break;
+            case Kind::Hand:
+                rotated(p,deviceSheet,25,0,x,y,1,t*.00436f);
+                rotated(p,deviceSheet,26,0,x,y,1,t*.0003636f);
+                break;
+            case Kind::SwingBlade:
+            case Kind::CeilingBlade:
+            case Kind::CeilingSpike:
+            case Kind::FallingCeiling:{
+                auto [xx,yy]=Mechanisms::bladeEnd(a,t);
+                int key=a.kind==Kind::CeilingSpike?32:a.kind==Kind::FallingCeiling?34:30;
+                float len=std::hypot(yy-y,xx-x);
+                float r=std::atan2(x-xx,yy-y);
+                for(float q=16;q<len-22;q+=16)rotated(p,deviceSheet,key,0,x+(xx-x)*q/len,y+(yy-y)*q/len,1,r);
+                actor(p,deviceSheet,key+1,0,xx,yy);
+                break;
+            }
+            case Kind::Decoration:
+                actor(p,deviceSheet,100+32*a.type+8*a.extent+a.subtype,t,x,y);
+                break;
+            case Kind::HitSwitch:actor(p,mechanisms,32,t,x,y);break;
+            case Kind::Projector:actor(p,deviceSheet,39,t,x,y,a.type);break;
+            case Kind::Hammer:
+                rotated(p,deviceSheet,40,0,x,y,1,Mechanisms::hammerAngle(a,t));
+                break;
+            case Kind::EnemyLock:
+            case Kind::Floor:break;
+            }
+        }
+        for(const auto& d:p.bag.items())if(!d.taken)actor(p,item,d.id&65535,p.ticks,d.x,d.y);
+        for(const auto& a:p.props.list)if(a.kind==Kind::Floor&&p.boss.floorIntact(a.y))
+            actor(p,bossSheet,3,0,a.x,a.y);
+        for(const auto& v:p.boss.sprites())rotated(p,bossSheet,v.action,v.age,v.x,v.y,v.dir,v.angle);
+    }

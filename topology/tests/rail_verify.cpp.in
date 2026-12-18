@@ -1,0 +1,86 @@
+IGNORE(8239C9A0) IGNORE(8239CB00)
+UNREACHED(82372518) UNREACHED(823916C0) UNREACHED(82393C08)
+uint32_t heap;
+void sub_825FC4B0(PPCContext& c,uint8_t*){
+    assert(c.r4.u32==4&&heap<0x8000);
+    c.r3.u64=heap;heap+=4;
+}
+/* FUNCTIONS */
+}
+#include "../topology/floors.hpp"
+#include <filesystem>
+#include <fstream>
+int main(){
+    table();
+    put(0x828f57a4u,1u);
+    int n=0,fixed=0,ticks=0,reversed=0,loops=0,signals=0,files=0,wired=0;
+    for(auto& f:std::filesystem::directory_iterator("private/assets")){
+        auto key=f.path().filename().string();
+        if(!key.starts_with("stage")||!(key.ends_with("_set.dat")||key.ends_with("_set_hard.dat")))continue;
+        ++files;
+        std::ifstream stream(f.path(),std::ios::binary);
+        std::vector<uint8_t> bytes(std::istreambuf_iterator<char>(stream),{});
+        auto stage=stage18::Stage::decode(bytes);
+        // Compare the actual SET loader, parent lookup and delivery
+        // timing to the same TU2 integrator before injecting other events.
+        topology19::MovingFloors floors(stage);
+        Mechanisms controls(stage);
+        for(size_t j=0;j<controls.list.size();++j)
+            if(controls.list[j].kind==Kind::Lever)controls.trigger(int(j),1);
+        std::vector<std::vector<topology19::Platform>> trace;
+        for(int i=0;i<=176;++i){
+            if(i)floors.advance(controls,i);
+            auto platforms=floors.items();
+            trace.emplace_back(platforms.begin(),platforms.end());
+        }
+        size_t index=0;
+        for(auto& row:stage.requests()){
+            auto* seed=std::get_if<stage18::Placed>(&row.body);
+            if(!seed||!row.enabled(false)||!(row.raw_name=="moveFloor"||row.raw_name=="+moveFloor"||row.raw_name=="moveFloor2"))continue;
+            ++n;
+            const size_t col=index++;
+            const bool linked=row.raw_name=="+moveFloor";
+            auto& b=seed->params;
+            ram.fill(0);heap=0x5000;
+            put(obj,vt);put(vt+84,1u);put(obj+316,0x2000u);put(obj+320,0x2000u);put(obj+324,0x4000u);
+            assert(b.size()>=20&&b.size()<0x3000);
+            std::copy(b.begin(),b.end(),ram.begin()+msg);
+            auto integer=[](unsigned slot){return int32_t(load<uint32_t>(msg+slot));};
+            std::vector<stage18::Point> points;
+            for(unsigned j=20;j<b.size();j+=8)points.push_back({int16_t(integer(j)),int16_t(integer(j+4))});
+            topology19::RailMotion r;
+            r.init(points,seed->origin,integer(12),integer(4),!integer(16));
+            reversed+=r.direction<0;loops+=r.loop;
+            PPCContext c{};
+            c.r1.u64=0xfe00;c.r3.u64=obj;c.r4.s64=seed->origin.x;c.r5.s64=seed->origin.y;
+            c.r6.u64=msg;c.r7.u64=b.size();
+            sub_8239BEB8(c,nullptr);
+            assert(c.r1.u64==0xfe00);
+            if(points.size()<2||std::all_of(points.begin()+1,points.end(),[&](auto a){return a.x==points[0].x&&a.y==points[0].y;})){
+                assert(r.x==get(244)&&r.y==get(248));
+                for(auto& row:trace)assert(row.at(col).x==r.x&&row.at(col).y==r.y);
+                ++fixed;continue;
+            }
+            for(int i=0;i<=640;++i){
+                if((linked&&i==1+SwitchDrive::delay(false))||i==177||i==205||i==260||i==280){
+                    int event=i==177?521:522;
+                    bool level=i!=260;
+                    r.receive(event,level);put(msg+4,event);put<uint8_t>(msg+20,level);invoke(sub_8239C918);++signals;
+                }
+                if(i){r.step(points);invoke(sub_8239C2D0);++ticks;}
+                if(r.x!=get(244)||r.y!=get(248)||r.target!=int32_t(load<uint32_t>(obj+308))){
+                    fprintf(stderr,"%s %d frame %d native %.9g,%.9g->%d guest %.9g,%.9g->%d\n",key.c_str(),n,i,r.x,r.y,r.target,get(244),get(248),int32_t(load<uint32_t>(obj+308)));
+                    return 1;
+                }
+                if(i<int(trace.size())){
+                    auto& at=trace[i].at(col);
+                    assert(at.x==r.x&&at.y==r.y);++wired;
+                }
+                assert(r.active==byte(264)&&r.loop==byte(256)&&(r.direction<0)==bool(byte(265)));
+            }
+        }
+        assert(index==floors.items().size());
+    }
+    assert(n==145&&files==22);
+    printf("PASS TU2 moveFloor sets=%d paths=%d stationary=%d reversed=%d loop=%d ticks=%d signals=%d runtime=%d\n",files,n,fixed,reversed,loops,ticks,signals,wired);
+}

@@ -1,0 +1,76 @@
+#include "probe.hpp"
+#include "../../encounter/swarm.hpp"
+namespace {
+int route;
+void sub_8BF13408(PPCContext& c,uint8_t*){put(entity+17604,c.r4.u32);}
+void sub_8BF14410(PPCContext&,uint8_t*){}
+void sub_8BF164A8(PPCContext& c,uint8_t*){
+    uint32_t p=c.r4.u32;
+    assert(load<uint32_t>(p+16)==11 && load<uint32_t>(p+20)==5);
+    route=(load<uint32_t>(p+32)>>8)&15;
+}
+/* LOCAL_FUNCTIONS */
+}
+#include "probe_setup.hpp"
+int main(){
+    while(auto p=word()){
+        for(auto n=word();n--;){int v=getchar();assert(v>=0);constants.emplace(p++,v);}
+    }
+    for(int hp=0;hp<=2400;++hp){
+        setup();
+        put(entity+17440,anim);
+        set(entity+492,2400);set(entity+17476,float(hp));
+        run(sub_8BF134D8);
+        PPCContext c{};c.r1.u64=0xfe00;c.r3.u64=entity;
+        sub_8BF13BE0(c,nullptr);
+        raid23::Swarm s;
+        s.detach(float(hp),2400);
+        assert(load<uint32_t>(entity+17652)==unsigned(s.detached));
+    }
+    for(unsigned root=1;root<=10;++root){
+        setup();put(entity+17440,anim);
+        run(sub_8BF134D8);
+        PPCContext c{};c.r1.u64=0xfe00;c.r3.u64=entity;c.r4.u64=root+1;c.r5.u64=root;
+        put(entity+17652,1u<<root);
+        sub_8BF14218(c,nullptr);
+        raid23::Swarm s;s.detached=1<<root;
+        int total=s.detach(2400,2400);
+        assert(load<uint32_t>(entity+17652)==unsigned(s.detached));
+        assert(load<uint32_t>(entity+17628)==unsigned(total-1));
+    }
+    puts("PASS PsBeel HP thresholds=2401 recursive detachments=10");
+    int branches=0,steps=0,shots=0;
+    for(int old:{0,1,2})for(int cap:{0,1,8})for(int n=4;n<=32;++n)
+    for(int roll:{0,5999,6000,7777,9499,9500,9999})for(int bits=0;bits<6;++bits){
+        setup();
+        put<uint32_t>(entity+17396,2000);put<uint32_t>(entity+17392,2004);
+        put<uint8_t>(entity+17616,1);put<uint32_t>(entity+17600,2);
+        put<uint32_t>(entity+17604,old);put<uint32_t>(entity+17856,cap);put<uint32_t>(entity+17860,n);
+        Script test=draws={roll,0,uint32_t(bits)<<12};
+        run(sub_8BF13200);
+        raid23::Swarm s;s.action=old;s.choose(test,{cap,n},0);
+        assert(load<uint32_t>(entity+17604)==s.action && load<uint32_t>(entity+17864)==s.formation);
+        assert(draws.cursor==test.cursor);
+        ++branches;
+    }
+    for(mode=0;mode<2;++mode)for(int n=1;n<=32;++n)for(int pattern=0;pattern<=6;++pattern)
+    for(float dt:{1.f/30,1.f/60,1.f/120}){
+        setup();
+        put<uint32_t>(entity+17856,n);put<uint32_t>(entity+17860,n);put<uint32_t>(entity+17864,pattern);
+        auto fn=pattern?sub_8BF12DE0:sub_8BF12B70;
+        run(fn,dt);
+        raid23::Swarm s;s.formation=pattern;s.count=n;s.enhanced=mode;
+        assert(load<uint32_t>(entity+17868)==n);
+        for(int i=0;i<500 && s.sent<n;++i){
+            route=-1;
+            run(fn,dt);
+            int expected=s.emit(dt);
+            if(expected!=route)fprintf(stderr,"mode %d n %d pattern %d age %d expected %d original %d\n",mode,n,pattern,i,expected,route);
+            assert(expected==route);
+            if(route>=0)++shots;
+            ++steps;
+        }
+        assert(s.sent==n);
+    }
+    printf("PASS PsBeel decisions=%d emission steps=%d fly submissions=%d\n",branches,steps,shots);
+}

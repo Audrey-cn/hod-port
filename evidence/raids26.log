@@ -1,0 +1,14 @@
+raid1 2002 277 motions 3 keys 24 unique 16
+raid2 2044 2082 motions 3 keys 34 unique 33
+raid3 1408 74 motions 3 keys 29 unique 28
+raid4 1536 172 motions 3 keys 16 unique 16
+raid5 2007 551 motions 9 keys 49 unique 33
+raid6 1341 61 motions 3 keys 27 unique 25
+raid7 2042 464 motions 46 keys 68 unique 49
+raid8 1488 314 motions 3 keys 22 unique 7
+raid9 420 82 motions 10 keys 23 unique 9
+raid10 2029 515 motions 17 keys 139 unique 81
+bosses 10 forms 13 actions 43 frames 388
+raidshot 1968 100 motions 9 keys 63 unique 57
+shot ticks [(1, 36), (3, 50), (4, 15), (5, 8), (6, 8), (7, 1), (8, 16), (9, 44), (10, 55)]
+bosses=10 motions=57 frames=388 ticks=3915 events=28

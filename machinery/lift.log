@@ -1,0 +1,3 @@
+lift=1 hard=0 travel=132 period=624 shaft=3256 stops=1200,1728 boarding=both PASS
+lift=1 hard=1 travel=132 period=624 shaft=3256 stops=1200,1728 boarding=both PASS
+bridge, lift, sluice passed. 21 actions sampled

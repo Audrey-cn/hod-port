@@ -1,0 +1,3 @@
+PASS PsBeel HP thresholds=2401 recursive detachments=10
+PASS PsBeel decisions=10962 emission steps=121232 fly submissions=22176
+PASS DLL PsBeel flight targets=1024

@@ -1,0 +1,30 @@
+"""Run original Java stub plus independent LAN/solo persistence permutations."""
+from pathlib import Path
+import runpy,subprocess,tempfile
+source=runpy.run_path(str(Path(__file__).resolve().parents[1]/'chapter/test_store.py'))
+tests='''
+    void trial(){
+        for(int i=0;i<11;++i)for(boolean qa:new boolean[]{false,true})for(boolean hard:new boolean[]{false,true}){
+            chooseSlot(i,0,51,551,1551,i==0);
+            networkSlot(false);
+            android.content.SharedPreferences solo=slot(qa,hard);
+            assert readBest(qa,hard)==0&&completed(qa,hard)==0;
+            networkSlot(true);
+            assert slot(qa,hard)!=solo && readBest(qa,hard)==0;
+            assert recordClear(2024,1,1,1,qa,hard,"P21/851976=2")==2024;
+            assert completed(qa,hard)==(2<<i)-1;
+            networkSlot(false);
+            assert slot(qa,hard)==solo&&readBest(qa,hard)==0&&completed(qa,hard)==0;
+            assert readPouch(qa,hard).equals("P21/");
+            networkSlot(true);
+            assert readBest(qa,hard)==2024&&readPouch(qa,hard).equals("P21/851976=2");
+        }
+        System.out.println("PASS LAN/solo isolated history, PB and pouch for 44 stage/difficulty/QA combinations");
+    }
+    public static void main(String[] args){new Verify().trial();}
+}
+'''
+with tempfile.TemporaryDirectory() as tmp:
+    Path(tmp,'Verify.java').write_text(source['mock']+source['methods']+tests)
+    subprocess.run(['javac','Verify.java'],cwd=tmp,check=True)
+    subprocess.run(['java','-ea','Verify'],cwd=tmp,check=True)

@@ -1,0 +1,100 @@
+IGNORE(82372C10) IGNORE(82390BF0) IGNORE(82390AE0)
+IGNORE(82591AB8) IGNORE(822D8700) IGNORE(82250AD8)
+UNREACHED(82372518)
+void sub_823C3150(PPCContext& c,uint8_t*){c.r3.u64=1;}
+static int steps,wall;
+static const topology19::Terrain* terrain;
+static std::vector<std::pair<int,int>> sampled;
+void sub_823C31D8(PPCContext& c,uint8_t*){++steps;
+    int x=c.r4.s32,y=c.r5.s32;
+    sampled.emplace_back(x,y);
+    c.r3.u64=terrain?terrain->tile(x,y):steps==wall?3:0;}
+void sub_825C08C8(PPCContext& c,uint8_t*){c.r3.u64=0;}
+/* FUNCTIONS */
+}
+#include "pillar.hpp"
+#include <filesystem>
+#include <fstream>
+std::vector<uint8_t> read(const std::filesystem::path& f){
+    std::ifstream in(f,std::ios::binary);assert(in);
+    return {std::istreambuf_iterator<char>(in),{}};
+}
+int main(){
+    table();
+    put(0x82931ac0u,uint64_t(0));put(0x8291d918u,1u);
+    int ticks=0,scans=0,segments=0;
+    auto compare=[&](Pillar& p,int x,int y){
+        sampled.clear();steps=0;
+        put(obj,vt);put(vt+84,1u);put(obj+340,~0u);
+        invoke(sub_823901E8,obj,x,y);
+        int count=0;
+        p.initialize([&](int x,int y){
+            assert(sampled.at(count)==std::make_pair(x,y));
+            ++count;
+            return terrain?terrain->tile(x,y)!=0:count==wall;
+        });
+        assert(count==steps&&p.length==int(load<uint32_t>(obj+264)));
+        assert(int(load<uint32_t>(obj+252))==p.x&&int(load<uint32_t>(obj+256))==p.y);
+        assert(get(272)==p.hot&&get(276)==p.cold&&p.plume.size()==load<uint32_t>(obj+288));
+        put(obj+228,uint32_t(2));
+        // state 2 consumes the resource-ready event. Compare every live
+        // update after loading, supplying the original 20px OPD spacing.
+        invoke(sub_82390590);
+        put(obj+328,0x2000u);put(obj+332,0x2000u+4*uint32_t(p.plume.size()));
+        for(unsigned j=0;j<p.plume.size();++j){
+            uint32_t a=0x3000+16*j;put(0x2000+4*j,a);
+            invoke(sub_82390DA0,obj,a,0,0,float(j*20));put<uint8_t>(a+2,p.initial);
+        }
+        ++scans;
+        for(int i=1;i<=360;++i){
+            if(i==10||i==100||i==200||i==230){
+                int code=i==200?521:522;bool value=i==10||i==230;
+                put(msg+4,code);put<uint8_t>(msg+20,value);
+                invoke(sub_82390A28);p.receive(code,value);
+            }
+            invoke(sub_82390590);p.step();++ticks;
+            assert(p.mode==state()&&p.elapsed==get(232));
+            assert(p.lit==byte(281)&&p.requested==byte(348));
+            for(unsigned j=0;j<p.plume.size();++j){
+                auto& s=p.plume[j];uint32_t a=0x2000+16*j;
+                assert(s.live==(byte(a+2)&1));
+                assert(s.travel==get(a+4)&&s.opacity==get(a+8)&&s.scale==get(a+12));++segments;
+            }
+            assert(p.head==get(292)&&p.tail==get(296));
+            auto b=p.box();
+            assert(b.x1==get(308)&&b.y1==get(312)&&b.x2==get(316)&&b.y2==get(320));
+        }
+    };
+    for(int dir=0;dir<4;++dir)for(int kind=0;kind<4;++kind)for(bool initial:{false,true})
+    for(auto distance:{0,160,208}){
+        ram.fill(0);wall=5+dir+kind;
+        float hot=kind==3?0.f:.2f,rest=kind==0?1.8f:.5f;
+        put(msg,dir);put(msg+4,distance);put(msg+8,kind);put(msg+12,int(initial));
+        set(msg+16,hot);set(msg+20,rest);
+        Pillar p;p.configure(120,150,dir,distance,kind,initial,hot,rest);
+        compare(p,120,150);
+    }
+    assert(scans==96);
+    int layouts=0;
+    for(auto& f:std::filesystem::directory_iterator("private/assets")){
+        auto key=f.path().filename().string();
+        if(!key.starts_with("stage")||!(key.ends_with("_set.dat")||key.ends_with("_set_hard.dat")))continue;
+        ++layouts;
+        auto stage=stage18::Stage::decode(read(f.path()));
+        topology19::Terrain map(read(f.path().parent_path()/(key.substr(0,key.find("_set"))+"_hit.hit2")));
+        assert(map.valid());terrain=&map;
+        Mechanisms objects(stage,map.width(),map.height());
+        size_t index=0;
+        for(auto& row:stage.requests()){
+            auto* seed=std::get_if<stage18::Placed>(&row.body);
+            if(!seed||!row.enabled(false)||!(row.raw_name=="firePillar"||row.raw_name=="+firePillar"))continue;
+            ram.fill(0);
+            assert(seed->params.size()==24);
+            std::copy(seed->params.begin(),seed->params.end(),ram.begin()+msg);
+            compare(objects.pillars.at(index++),seed->origin.x,seed->origin.y);
+        }
+        assert(index==objects.pillars.size());terrain=nullptr;
+    }
+    assert(layouts==22&&scans>96);
+    printf("PASS firePillar paired TU2 synthetic=96 SET=%d frames=%d segmentFrames=%d\n",scans-96,ticks,segments);
+}

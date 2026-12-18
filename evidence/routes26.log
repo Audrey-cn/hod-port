@@ -1,0 +1,32 @@
+entry tick=4413 room=4 x=3137.688 y=364.000 hp=303 hits=0 boss=1200 floor=364.000 kills=1
+collapse tick=5581 room=4 x=3190.027 y=364.000 hp=267 hits=24 boss=960 floor=364.000 kills=1
+land tick=5658 room=9 x=3190.027 y=771.334 hp=267 hits=24 boss=960 floor=816.000 kills=1
+collapse tick=6739 room=9 x=3141.265 y=816.000 hp=195 hits=48 boss=720 floor=816.000 kills=4
+land tick=6806 room=9 x=3139.615 y=1158.335 hp=195 hits=48 boss=720 floor=1200.000 kills=4
+collapse tick=7727 room=9 x=3140.795 y=1200.000 hp=171 hits=72 boss=480 floor=1200.000 kills=4
+land tick=7794 room=9 x=3139.145 y=1542.333 hp=171 hits=72 boss=480 floor=1584.000 kills=4
+collapse tick=8736 room=9 x=3139.253 y=1516.955 hp=123 hits=96 boss=240 floor=1584.000 kills=4
+land tick=8776 room=9 x=3139.253 y=1681.111 hp=123 hits=96 boss=240 floor=1776.000 kills=4
+dying tick=9888 room=9 x=3139.361 y=1776.000 hp=75 hits=120 boss=0 floor=1776.000 kills=5
+dead tick=10044 room=9 x=3276.599 y=1769.410 hp=51 hits=120 boss=0 floor=1776.000 kills=5
+cleared tick=10099 room=9 x=3311.745 y=1776.000 hp=51 hits=120 boss=0 floor=1776.000 kills=5
+hits=120 collapses=4 damage_events=21 open=1 loot_mask=65536 digest=687dead1ebc37405
+frozen_B=ok restart=ok retry_entry_tick=4413
+schedule_hz=60 ticks=10099 digest=687dead1ebc37405
+schedule_hz=90 ticks=10099 digest=687dead1ebc37405
+entry tick=4376 room=4 x=3137.688 y=364.000 hp=303 hits=0 boss=1200 floor=364.000 kills=1
+collapse tick=5483 room=4 x=3190.027 y=364.000 hp=267 hits=24 boss=960 floor=364.000 kills=1
+land tick=5560 room=9 x=3190.027 y=771.334 hp=267 hits=24 boss=960 floor=816.000 kills=1
+collapse tick=6681 room=9 x=3140.499 y=816.000 hp=195 hits=48 boss=720 floor=816.000 kills=4
+land tick=6748 room=9 x=3140.499 y=1158.335 hp=195 hits=48 boss=720 floor=1200.000 kills=4
+collapse tick=7777 room=9 x=3139.359 y=1200.000 hp=159 hits=72 boss=480 floor=1200.000 kills=4
+land tick=7844 room=9 x=3141.009 y=1542.333 hp=159 hits=72 boss=480 floor=1584.000 kills=4
+collapse tick=8798 room=9 x=3141.384 y=1517.285 hp=111 hits=96 boss=240 floor=1584.000 kills=4
+land tick=8838 room=9 x=3141.384 y=1674.611 hp=111 hits=96 boss=240 floor=1776.000 kills=4
+dying tick=9870 room=9 x=3097.850 y=1708.860 hp=63 hits=120 boss=0 floor=1776.000 kills=5
+dead tick=10026 room=9 x=3284.686 y=1776.000 hp=51 hits=120 boss=0 floor=1776.000 kills=5
+cleared tick=10086 room=9 x=3311.482 y=1776.000 hp=39 hits=120 boss=0 floor=1776.000 kills=5
+hits=120 collapses=4 damage_events=22 open=1 loot_mask=1114112 digest=7ba5635cc163c72d
+frozen_B=ok restart=ok retry_entry_tick=4376
+schedule_hz=60 ticks=10086 digest=7ba5635cc163c72d
+schedule_hz=90 ticks=10086 digest=7ba5635cc163c72d

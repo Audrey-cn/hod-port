@@ -1,0 +1,20 @@
+s1 entry boss 2288,1200 mp=100 8287 r37 (2033.5, 1152.0) vy=0.0 j0 ground hp=288 score=0
+s1 nav=8287 kill=9151 clear=9165 hp=283 mp=4 reward=196650
+s2 entry boss 2400.0,1984.0 mp=100 241 r16 (593.5, 1952.9) vy=2.6 j1 air hp=303 score=0
+s2 nav=241 kill=2173 clear=6273 hp=272 mp=4 reward=262336
+s3 entry boss 3696.0,624.0 mp=100 1145 r26 (3248.0, 624.0) vy=0.0 j0 ground hp=300 score=0
+s3 nav=1145 kill=2267 clear=2268 hp=252 mp=4 reward=262244
+s4 entry boss 2110.0,622.0 mp=100 4039 r9 (2367.4, 570.5) vy=5.9 j2 air hp=293 score=0
+s4 nav=4039 kill=5803 clear=5815 hp=173 mp=4 reward=196656
+s5 entry boss 320.0,496.0 mp=100 7483 r2 (568.3, 496.0) vy=0.0 j0 ground hp=279 score=0
+s5 nav=7483 kill=9182 clear=9197 hp=52 mp=10 reward=196698
+s6 entry boss 2824.8,624.0 mp=100 10812 r4 (3071.0, 558.6) vy=2.3 j2 air hp=276 score=0
+s6 nav=10812 kill=12105 clear=12150 hp=238 mp=0 reward=262201
+s7 entry boss 833.0,2400.0 mp=85 13652 r39 (1087.7, 2118.3) vy=3.1 j1 air hp=288 score=9
+s7 nav=13652 kill=15431 clear=15541 hp=8 mp=85 reward=262157
+s8 entry boss 3356.0,1056.0 mp=100 7845 r12 (3808.1, 1024.0) vy=0.0 j0 ground hp=283 score=0
+s8 nav=7845 kill=9398 clear=9412 hp=171 mp=4 reward=196662
+s9 entry boss 368.0,560.0 mp=80 20148 r7 (670.9, 544.9) vy=2.6 j1 air hp=251 score=6
+s9 nav=20148 kill=21486 clear=21546 hp=91 mp=0 reward=262150
+s10 entry boss 4128.0,768.0 mp=100 19082 r11 (3942.0, 557.8) vy=6.5 j0 air wall hp=287 score=14
+s10 nav=19082 kill=20740 clear=20814 hp=126 mp=4 reward=196630

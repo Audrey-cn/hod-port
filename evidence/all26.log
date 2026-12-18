@@ -1,0 +1,4 @@
+set=0 seats=6 ticks=420 sp0=71/100/310/18 sp1=71/101/280/4 sp2=71/71/250/6 trajectory=37cbc3b2637e217c
+set=1 seats=6 ticks=420 sp3=71/74/262/28 sp4=71/133/280/8 sp5=71/148/310/8 trajectory=55f87c3834b01006
+set=2 seats=6 ticks=420 sp6=71/84/250/2 sp7=71/71/367/22 sp8=71/72/149/44 trajectory=9e2daf6c79b96fea
+PASS nine fusions, three groups of six TCP peers match all 1260 input-only steps

@@ -1,0 +1,24 @@
+co-op simultaneous hits=2 hp=300->269 no repeat, world ticks=3, leader knockout PASS
+chapter=1 hard=0 spawn=400,2352 grounded=1 extra=0 walls=4 ok
+chapter=1 hard=1 spawn=400,2352 grounded=1 extra=0 walls=4 ok
+chapter=2 hard=0 spawn=3944,2336 grounded=1 extra=48 walls=4 ok
+chapter=2 hard=1 spawn=3944,2336 grounded=1 extra=51 walls=4 ok
+chapter=3 hard=0 spawn=200,2160 grounded=1 extra=30 walls=4 ok
+chapter=3 hard=1 spawn=200,2160 grounded=1 extra=30 walls=4 ok
+chapter=4 hard=0 spawn=366,2336 grounded=1 extra=39 walls=4 ok
+chapter=4 hard=1 spawn=366,2336 grounded=1 extra=39 walls=4 ok
+chapter=5 hard=0 spawn=186,2160 grounded=1 extra=57 walls=3 ok
+chapter=5 hard=1 spawn=186,2160 grounded=1 extra=57 walls=3 ok
+chapter=6 hard=0 spawn=208,2032 grounded=1 extra=58 walls=5 ok
+chapter=6 hard=1 spawn=208,2032 grounded=1 extra=58 walls=5 ok
+chapter=7 hard=0 spawn=244,2096 grounded=1 extra=73 walls=0 ok
+chapter=7 hard=1 spawn=244,2096 grounded=1 extra=73 walls=0 ok
+chapter=8 hard=0 spawn=3024,352 grounded=1 extra=52 walls=4 ok
+chapter=8 hard=1 spawn=3024,352 grounded=1 extra=54 walls=4 ok
+chapter=9 hard=0 spawn=240,2816 grounded=1 extra=35 walls=6 ok
+chapter=9 hard=1 spawn=240,2816 grounded=1 extra=45 walls=6 ok
+chapter=10 hard=0 spawn=192,3200 grounded=1 extra=143 walls=13 ok
+chapter=10 hard=1 spawn=192,3200 grounded=1 extra=143 walls=13 ok
+chapter=11 hard=0 spawn=368,2432 grounded=1 extra=80 walls=10 ok
+chapter=11 hard=1 spawn=368,2432 grounded=1 extra=80 walls=10 ok
+matrix=264 ticks=95304 attacks_connected=74 activations=1388 wall_records=114 distinct_extra_species=67
