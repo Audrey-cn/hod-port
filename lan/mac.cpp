@@ -324,16 +324,8 @@ int main(int argc,char** argv)try{
             auto label=std::getenv("LAN_STORE_LABEL");
             const char* phase=label?label:"recovery";
             if(state==State::Recovering||state==State::Connecting||state==State::Ready||state==State::Playing){
-                SettlementRecord sr;
-                if(room.settlement(sr)&&sr.state==SettlementRecord::Committed){
-                    if(!applyLocalReward(room)){
-                        std::cout<<"state=failed recover_result=failed reason=存入本席背包失败"
-                                 <<" recovered="<<room.recovered()<<" duplicates="<<room.recoveryDuplicates()
-                                 <<" rejected="<<room.recoveryRejected()<<std::endl;
-                        printStore(phase,room,room.slot());
-                        return 1;
-                    }
-                }
+                // Wait for the terminal decision. An early write races the
+                // state snapshot and misreports first delivery as a duplicate.
                 std::this_thread::sleep_for(1ms);
                 continue;
             }

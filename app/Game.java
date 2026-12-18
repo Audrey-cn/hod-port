@@ -243,14 +243,13 @@ public final class Game extends Activity implements GLSurfaceView.Renderer,Chore
     // A single GL thread commits exactly once per completed attempt. The
     // hardware validation run has its own namespace and cannot set a PB.
     private String variant="";
-    public String settlementPath(){
-        try{
-            java.lang.reflect.Method dir=getClass().getMethod("getFilesDir");
-            Object value=dir.invoke(this);
-            if(value instanceof java.io.File)
-                return new java.io.File((java.io.File)value,"hod-settlement.ledger").getAbsolutePath();
-        }catch(java.lang.Exception e){Log.i(TAG,"settlementPath unavailable");}
-        return "";
+    public String settlementPath(){return new java.io.File(getFilesDir(),"hod-settlement.ledger").getAbsolutePath();}
+    private void recoverySlot(String id){
+        variant=id.equals("0")?"":id;
+        networkSlot(true);
+    }
+    private void recoveryNotice(boolean ok){
+        view.post(()->android.widget.Toast.makeText(this,ok?"本机结算已确认，奖励不会重复领取":"本机奖励尚未保存，请重试恢复",android.widget.Toast.LENGTH_LONG).show());
     }
     private String roomSuffix="";
     public void networkSlot(boolean on){roomSuffix=on?"_lan24":"";}
@@ -321,19 +320,6 @@ public final class Game extends Activity implements GLSurfaceView.Renderer,Chore
         }
     }
 
-    private static boolean commitPreferences(android.content.SharedPreferences.Editor editor){
-        try{
-            java.lang.reflect.Method commit=android.content.SharedPreferences.Editor.class.getMethod("commit");
-            return Boolean.TRUE.equals(commit.invoke(editor));
-        }catch(java.lang.NoSuchMethodException e){
-            // Host persistence stub applies synchronously.
-            editor.apply();
-            return true;
-        }catch(java.lang.Exception e){
-            Log.i(TAG,"commit failed: "+e.getClass().getSimpleName());
-            return false;
-        }
-    }
     private int recordAt(int chapter,int ticks,int kills,int opened,int mask,boolean test,boolean hard,String key,String pouch){
         if(ticks<1||ticks>108000)throw new IllegalArgumentException("invalid ticks: "+ticks);
         if(kills<0)throw new IllegalArgumentException("invalid kills: "+kills);
@@ -350,7 +336,7 @@ public final class Game extends Activity implements GLSurfaceView.Renderer,Chore
                 if(!Integer.valueOf(1).equals(record.getAll().get("clear_"+chapter))){
                     android.content.SharedPreferences.Editor history=record.edit();
                     history.putInt("clear_"+chapter,1);
-                    if(!commitPreferences(history))return -1;
+                    if(!history.commit())return -1;
                     if(!Integer.valueOf(1).equals(record.getAll().get("clear_"+chapter)))return -1;
                 }
                 return Math.max(1,readBest(test,hard));
@@ -362,13 +348,13 @@ public final class Game extends Activity implements GLSurfaceView.Renderer,Chore
             editor.putInt("kills",kills);editor.putInt("chests",opened);editor.putInt("loot",mask);
             if(pouch!=null)editor.putString("pouch",pouch);
             if(knownKey)editor.putString("settlement_key",key);
-            if(!commitPreferences(editor))return -1;
+            if(!editor.commit())return -1;
             if(pouch!=null&&!pouch.equals(sp.getAll().get("pouch")))return -1;
             android.content.SharedPreferences record=getSharedPreferences(
                 (test?"qa23_campaign":"campaign")+(hard?"_hard":"")+roomSuffix,MODE_PRIVATE);
             android.content.SharedPreferences.Editor history=record.edit();
             history.putInt("clear_"+chapter,1);
-            if(!commitPreferences(history))return -1;
+            if(!history.commit())return -1;
             if(!Integer.valueOf(1).equals(record.getAll().get("clear_"+chapter)))return -1;
             return best;
         }catch(RuntimeException e){
@@ -619,7 +605,7 @@ public final class Game extends Activity implements GLSurfaceView.Renderer,Chore
                 case 5:text="等待队友载入";break;
                 case 6:text=capacity+" 人联机  ·  ↑ + RT 合体  ·  B 复活  ·  暂停键退出";break;
                 case 7:text="全员已确认通关";break;
-                case 11:text="正在核对重连结算";break;
+                case 11:text=roomAddress+" · 返回退出";break;
                 case 8:text="本次挑战结束";break;
                 default:
                     if(state==9||state==10){
@@ -632,7 +618,7 @@ public final class Game extends Activity implements GLSurfaceView.Renderer,Chore
             }
             roomBanner.removeCallbacks(hideRoomBanner);
             roomBanner.setText(text);roomBanner.setVisibility(View.VISIBLE);
-            if(state>=6)roomBanner.postDelayed(hideRoomBanner,1800);
+            if(state>=6&&state!=11)roomBanner.postDelayed(hideRoomBanner,1800);
             if(state==6)roomAddress="";
             requestFrame();
         });
@@ -655,6 +641,9 @@ public final class Game extends Activity implements GLSurfaceView.Renderer,Chore
         seats.setAdapter(new android.widget.ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,
             new String[]{"2 人房间","3 人房间","4 人房间","5 人房间","6 人房间"}));
         panel.addView(seats);
+        android.widget.CheckBox recovery=new android.widget.CheckBox(this);
+        recovery.setText("恢复上一局结算");
+        panel.addView(recovery);
         android.widget.TextView hint=new android.widget.TextView(this);
         hint.setTextSize(15);hint.setPadding(0,dp(5),0,dp(4));panel.addView(hint);
         android.widget.EditText ip=new android.widget.EditText(this);
@@ -681,12 +670,14 @@ public final class Game extends Activity implements GLSurfaceView.Renderer,Chore
             boolean hosting=host.isChecked();
             hint.setText(hosting?"本机  "+address+"\n使用当前章节、难度和装备。请把 IP 和房间码告诉同一 Wi-Fi 的队友。"
                                 :"使用当前装备加入。章节和难度由房主选择。");
-            seats.setVisibility(hosting?View.VISIBLE:View.GONE);
+            if(recovery.isChecked())hint.setText(hosting?"本机  "+address+"，把新房间码告诉上局队友，等待 60 秒。":"使用上局房主的 IP 和新房间码，仅补领已确认的结算。");
+            seats.setVisibility(hosting&&!recovery.isChecked()?View.VISIBLE:View.GONE);
             ip.setVisibility(hosting?View.GONE:View.VISIBLE);
             code.setText(hosting?generated:"");code.setError(null);ip.setError(null);
-            start.setText(hosting?"创建":"加入");
+            start.setText(recovery.isChecked()?"恢复":hosting?"创建":"加入");
             if(!hosting)ip.requestFocus();
         };
+        recovery.setOnCheckedChangeListener((button,checked)->choose.run());
         mode.setOnCheckedChangeListener((group,id)->choose.run());choose.run();
         start.setOnClickListener(v->{
             if(!active||inRoom)return;
@@ -697,6 +688,9 @@ public final class Game extends Activity implements GLSurfaceView.Renderer,Chore
                 ip.setError("请输入房主的 IPv4 地址");ip.requestFocus();return;
             }
             if(!digits.matches("[0-9]{6}")){code.setError("请输入六位数字");code.requestFocus();return;}
+            if(recovery.isChecked()){
+                dialog.dismiss();reconnectRoom(hosting,target,digits);return;
+            }
             int players=hosting?2+seats.getSelectedItemPosition():2;
             inRoom=true;roomAddress=hosting?address+"  ·  房间码 "+digits:"";
             dialog.dismiss();clear();

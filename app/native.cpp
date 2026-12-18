@@ -152,9 +152,9 @@ extern "C" JNIEXPORT void JNICALL Java_dev_audrey_hod_native19_Game_recoverRoom(
         if(!journal||j->ExceptionCheck())return;
         cfg.ledger=str(journal);
         j->DeleteLocalRef(journal);
-        cfg.recover=true;cfg.host=host;cfg.ip=str(ip);cfg.code=str(code);
+        cfg.recoverWindowMs=60000;cfg.recover=true;cfg.host=host;cfg.ip=str(ip);cfg.code=str(code);
         roomBest=0;roomZoom=game->zoom;online=true;usingRoomTextures=false;
-        recovering19=true;roomRecoverApplied19=false;
+        recovering19=true;
         queue19.clear();clock19.resume();
         if(!lobby.start(std::move(cfg))){announce(j,self,Phase::Failed,lobby.reason());leave(j,self);}
     }catch(const std::exception& e){problem(j,e);}

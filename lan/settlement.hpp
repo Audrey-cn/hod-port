@@ -28,7 +28,7 @@ struct SettlementRecord {
     // reconnect without re-simulating. seat is the seat identity in this room.
     int seat=0,score=0,opened=0;
     uint32_t lootMask=0;
-    std::string earned;
+    std::string earned,localSlot;
     enum State:uint8_t {None,Prepared,Committed,Applied,Aborted};
     State state=None;
     static bool sameCompletion(const SettlementRecord& a,const SettlementRecord& b){
@@ -51,7 +51,7 @@ inline std::string encodeSettlement(const SettlementRecord& r){
     for(int i=0;i<6;++i){if(i)s+=",";s+=std::to_string(r.awards[i]);}
     s+="\nseat="+std::to_string(r.seat)+"\nscore="+std::to_string(r.score)+
         "\nopened="+std::to_string(r.opened)+"\nloot="+std::to_string(r.lootMask)+
-        "\nearned="+r.earned+"\n";
+        "\nslot="+r.localSlot+"\nearned="+r.earned+"\n";
     return s;
 }
 inline bool decodeSettlement(std::string_view text,SettlementRecord& r){
@@ -109,6 +109,9 @@ inline bool decodeSettlement(std::string_view text,SettlementRecord& r){
             if(!num(n)||n>32)return false;out.opened=int(n);
         }else if(key=="loot"){
             if(!num(n)||n>0xffffffffu)return false;out.lootMask=uint32_t(n);
+        }else if(key=="slot"){
+            if(val.size()>96||val.find_first_not_of("0123456789_p-")!=std::string_view::npos)return false;
+            out.localSlot=std::string(val);
         }else if(key=="earned"){
             if(val.size()>8192)return false;
             for(char c:val)if(c<32||c>126)return false;

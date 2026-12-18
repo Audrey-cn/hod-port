@@ -19,6 +19,19 @@ tests='''
             networkSlot(true);
             assert readBest(qa,hard)==2024&&readPouch(qa,hard).equals("P21/851976=2");
         }
+        chooseSlot(7,2,51,551,1551,false);
+        networkSlot(false);
+        android.content.SharedPreferences solo=slot(false,false);
+        recoverySlot("_p22_3_1_51_551_1551");
+        android.content.SharedPreferences target=slot(false,false);
+        assert recordRecovered(3,2691,0,1,1,false,false,"session-a","P21/196651=1")==2691;
+        assert recordRecovered(3,2691,0,1,1,false,false,"session-a","P21/196651=2")==2691;
+        assert target.commits==1&&readPouch(false,false).equals("P21/196651=1");
+        chooseSlot(3,1,51,551,1551,false);
+        assert slot(false,false)==target;
+        networkSlot(false);
+        assert readPouch(false,false).equals("P21/")&&solo.data.isEmpty();
+        System.out.println("PASS reconnect original loadout, duplicate reward and solo isolation");
         System.out.println("PASS LAN/solo isolated history, PB and pouch for 44 stage/difficulty/QA combinations");
     }
     public static void main(String[] args){new Verify().trial();}

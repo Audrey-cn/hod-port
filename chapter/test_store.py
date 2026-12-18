@@ -4,6 +4,7 @@ from tempfile import TemporaryDirectory
 import subprocess, re
 source=(Path(__file__).resolve().parents[1]/'app/Game.java').read_text()
 methods=source[source.index('    private String variant='):source.index('    private Bitmap words()')]
+methods=methods[:methods.index('    public String settlementPath')] + methods[methods.index('    private void recoverySlot'):methods.index('    private void recoveryNotice')] + methods[methods.index('    private String roomSuffix'):]
 mock='''
 import java.util.*;
 class android {
@@ -18,6 +19,7 @@ class android {
         Map<String,Object> pending=new HashMap<>();
         void putInt(String key,int value){pending.put(key,value);}
         void putString(String key,String value){pending.put(key,value);}
+        boolean commit(){apply();return true;}
         void apply(){data.putAll(pending);++commits;}
       }
     }

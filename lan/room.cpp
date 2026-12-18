@@ -420,6 +420,7 @@ struct Room::Impl {
     Deadline lastStep{};
     SettlementLedger ledger;
     SettlementRecord settlement;
+    std::string localSlot;
     int recoveredCount=0,duplicateCount=0,rejectedCount=0;
     std::array<uint8_t,maxPlayers> seatSeen{};
     bool recoveryAppliedNow=false;
@@ -1017,6 +1018,12 @@ struct Room::Impl {
             putHash(body,game->digest());
             std::lock_guard lock(mutex);
             if(status!=State::Loading)return false;
+            // Freeze the local save identity before moves or cooldowns change it.
+            auto identity=gear[seat];identity.cooldown=0;
+            roster22::Loadout def;def.reset(0);
+            localSlot=!agreed.stage&&def.digest()==identity.digest()?"0":
+                "_p22_"+std::to_string(agreed.stage)+"_"+std::to_string(identity.hero)+"_"+
+                std::to_string(identity.weaponId())+"_"+std::to_string(identity.armorId())+"_"+std::to_string(identity.skillId());
             scene=std::move(game);ready=std::move(body);
             status=State::Ready;assetsReady=!defer;
             signal.notify_one();return true;
@@ -1114,7 +1121,7 @@ struct Room::Impl {
                     rec.ticks=uint32_t(world.ticks);rec.digest=digest;
                     rec.members=world.completion.members;rec.claimed=world.completion.claimed;
                     rec.awards=world.completion.awards;rec.state=SettlementRecord::Prepared;
-                    rec.seat=seat;rec.score=world.score;rec.opened=world.props.opened;
+                    rec.localSlot=localSlot;rec.seat=seat;rec.score=world.score;rec.opened=world.props.opened;
                     rec.lootMask=world.bag.mask();
                     rec.earned=scene->player(seat).pouch.encode();
                     settlement=rec;

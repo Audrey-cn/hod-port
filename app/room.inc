@@ -14,7 +14,7 @@ int64_t roomOverloadStart=0;
 uint64_t roomOverloadNs=0;
 uint32_t roomOverloadEvents=0,roomOverloadFrames=0,roomPendingMax=0;
 bool roomOverloadActive=false;
-bool recovering19=false,roomRecoverApplied19=false;
+bool recovering19=false;
 std::string roomSaveKey19,roomSavePayload19;
 std::string settlementKey19(const lan24::SettlementRecord& r){
     return std::to_string(r.session)+"/"+std::to_string(r.digest)+"/"+
@@ -23,7 +23,7 @@ std::string settlementKey19(const lan24::SettlementRecord& r){
 void resetRoomInput(){
     pendingRoom.clear();pendingDownRoom=0;roomOverloadStart=0;roomOverloadNs=0;
     roomOverloadEvents=roomOverloadFrames=roomPendingMax=0;roomOverloadActive=false;
-    roomSaveKey19.clear();roomSavePayload19.clear();roomRecoverApplied19=false;
+    roomSaveKey19.clear();roomSavePayload19.clear();
 }
 void announce(JNIEnv* j,jobject self,Phase state,const std::string& text={}){
     int seats=lobby.connected();
@@ -165,7 +165,7 @@ void renderSetup(JNIEnv* j,jobject self){
 }
 void leave(JNIEnv* j,jobject self){
     if(!online)return;
-    lobby.stop();online=false;recovering19=false;roomRecoverApplied19=false;
+    lobby.stop();online=false;recovering19=false;
     if(usingRoomTextures&&game){
         usingRoomTextures=false;
         roomSlot(j,self,false,game->stageIndex,game->gear);
@@ -179,16 +179,23 @@ int paintRoom(JNIEnv* j,jobject self,int w,int h,int64_t now,int buttons,uint64_
     if(state==Phase::Closed||state==Phase::Failed||state==Phase::Idle){
         announce(j,self,state,lobby.reason());leave(j,self);return -1;
     }
-    announce(j,self,state);
+    if(!recovering19||state!=Phase::Cleared)announce(j,self,state);
     if(state==Phase::Recovering)return 0;
     if(recovering19){
         if(state==Phase::Cleared){
-            if(!roomRecoverApplied19){
-                int best=saveRecovered(j,self);
-                roomRecoverApplied19=true;
-                LOG("room recover result slot=%d saved=%d",lobby.slot(),best);
+            lan24::SettlementRecord rec;
+            bool found=lobby.settlement(rec);
+            bool ok=found&&rec.state==lan24::SettlementRecord::Applied;
+            auto cls=j->GetObjectClass(self);
+            if(found&&rec.state==lan24::SettlementRecord::Committed&&!rec.localSlot.empty()){
+                auto id=j->NewStringUTF(rec.localSlot.c_str());
+                j->CallVoidMethod(self,j->GetMethodID(cls,"recoverySlot","(Ljava/lang/String;)V"),id);
+                j->DeleteLocalRef(id);
+                ok=saveRecovered(j,self)>0;
+                roomSlot(j,self,false,game->stageIndex,game->gear);
             }
-            announce(j,self,state);
+            j->CallVoidMethod(self,j->GetMethodID(cls,"recoveryNotice","(Z)V"),jboolean(ok));
+            j->DeleteLocalRef(cls);
             leave(j,self);
             return -1;
         }
