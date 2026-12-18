@@ -46,30 +46,43 @@ private:
     // path (sub_82487E28 lookup by handle -> virtual +92 sub_8249C260 ->
     // byte365). The port cannot cancel only the leader link: either seat in
     // the pair may own the shared controller in the wire order.
+    // P27 R5: every active class-11 wave receives the original generic
+    // cancel signal (actor active-shot E28 -> virtual+92 -> byte365). The
+    // controller itself decides whether byte365 ends it (0/1/2/7) or is
+    // ignored until its own timer (3/4/5/6/8).
     void releaseWave(int i){
         if(i<0||i>=int(size()))return;
         for(auto& shot:player(i).spells.active)
-            if(shot.family==9&&shot.phase==2&&!shot.cancelPending)shot.cancel();
+            if(shot.family==9&&!shot.cancelPending)shot.cancel();
     }
     void resetLink(int i){
         auto& l=links[i];
         l.request=-1;l.wait=0;l.partner=-1;l.active=0;l.action=-1;l.approach=0;l.from=l.to=0;
     }
-    void cancel(int i){
+    void cancel(int i,bool waves=true){
+        if(i<0||i>=int(size()))return;
         const int partner=links[i].partner;
-        if(links[i].action==2){releaseWave(i);releaseWave(partner);}
+        if(waves){
+            releaseWave(i);
+            if(partner>=0&&partner<int(size()))releaseWave(partner);
+        }
         resetLink(i);
     }
-    void breakPair(int i){
+    void breakPair(int i,bool waves=true){
         const int partner=links[i].partner;
-        cancel(i);
-        if(partner>=0&&partner<int(size()))cancel(partner);
+        cancel(i,waves);
+        if(partner>=0&&partner<int(size()))cancel(partner,waves);
+    }
+    bool disturbed(int i)const{
+        const auto& a=readSeat(i);
+        return a.hp<=0||a.stagger>0||a.slide||a.dash||a.land||a.crouch||
+               a.attack>=0||a.hp<seenHp[i];
     }
     void fall(int i){
         auto& a=player(i);auto& l=links[i];
         if(a.hp||l.spirit)return;
-        for(int k=0;k<int(size());++k)if(links[k].partner==i||links[k].request==i)cancel(k);
-        if(l.action==2){releaseWave(i);releaseWave(l.partner);}
+        for(int k=0;k<int(size());++k)
+            if(k==i||links[k].partner==i||links[k].request==i)cancel(k,true);
         l=Link{};l.spirit=true;l.transition=120;l.graveX=a.foot.x;l.graveY=a.foot.y;
         a.attack=-1;a.stagger=a.slide=a.dash=a.land=a.age=a.anim=0;a.crouch=false;a.anim=7;
         a.foot.vx=a.foot.vy=0;a.spells.active.clear();a.immune=0;a.skeletonHp=0;
@@ -127,26 +140,28 @@ private:
             seenHpSet=true;
         }
         for(int i=0;i<count;++i){player(i).events=0;fall(i);}
-        // P27 R4: interruption (damage/stagger/action change) or a partner
-        // who fell/disconnected releases both links and the pair's wave.
-        for(int i=0;i<count;++i)if(links[i].active){
-            auto& a=player(i);
+        // P27 R4/R5: interruption (damage/stagger/action change) or a partner
+        // who fell/disconnected releases both links and every active pair
+        // wave through the original cancel signal.
+        for(int i=0;i<count;++i)if(links[i].active||links[i].wait){
             const int p=links[i].partner;
-            bool interrupt=a.hp<=0||a.stagger>0||a.slide||a.dash||a.land||a.crouch||
-                           a.attack>=0||a.hp<seenHp[i];
-            if(p>=0&&p<count){
-                auto& b=player(p);
-                interrupt=interrupt||b.hp<=0||b.stagger>0||b.slide||b.dash||b.land||
-                          b.crouch||b.attack>=0||b.hp<seenHp[p]||links[p].spirit;
+            bool interrupt=disturbed(i);
+            if(p>=0&&p<count)
+                interrupt=interrupt||disturbed(p)||links[p].spirit;
+            if(interrupt){
+                if(links[i].wait&&!links[i].active)cancel(i,true);
+                else breakPair(i,true);
             }
-            if(interrupt)breakPair(i);
         }
         for(int i=0;i<count;++i){
             auto& l=links[i];
-            if(l.active&&!--l.active)breakPair(i);
+            if(l.active){
+                const bool release=l.action==2;
+                if(!--l.active)breakPair(i,release);
+            }
             // SOMA 830A9CD8 leaves state 34 on a new button edge.
             if(l.wait&&(!inReach(i,l.request)||in[i].pressed)){
-                cancel(i);in[i].pressed&=~unsigned(Union);
+                cancel(i,true);in[i].pressed&=~unsigned(Union);
             }
             if((in[i].pressed&Interact)&&revive(i))in[i]={};
         }
@@ -238,6 +253,21 @@ private:
             for(int k=i+1;k<int(size());++k)d.add(proximity[i][k]);
         }
     }
+    // P27 R5 production path: called by Coop::advance after each seat's
+    // original Avatar/Play update so hurt, stagger, action change or death
+    // cancels the shared wave on the same tick in which it happened.
+    void productionInterrupt(int i){
+        for(int k=0;k<int(size());++k){
+            if(!(links[k].active||links[k].wait))continue;
+            const int p=links[k].partner;
+            if(k!=i&&p!=i)continue;
+            bool hit=disturbed(k);
+            if(p>=0&&p<int(size()))hit=hit||disturbed(p);
+            if(!hit)continue;
+            if(links[k].wait&&!links[k].active)cancel(k,true);
+            else breakPair(k,true);
+        }
+    }
 public:
     // P27 R4 integration hook: a peer leaving/disconnecting cancels every
     // shared effect involving that seat and drops its links. The transport
@@ -245,7 +275,7 @@ public:
     void disconnect(int i){
         if(i<0||i>=int(size()))return;
         for(int k=0;k<int(size());++k)
-            if(k==i||links[k].partner==i||links[k].request==i)cancel(k);
+            if(k==i||links[k].partner==i||links[k].request==i)cancel(k,true);
         auto& l=links[i];
         l=Link{};
         l.spirit=true;l.transition=120;

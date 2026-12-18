@@ -77,6 +77,9 @@ public:
             world.seat=int(i);
             world.advanceActor(inputs[i],first,true,converge(int(i)));
             if(i)members[i-1].exchange(world);
+            // P27 R5: apply the original actor active-skill cancel as soon as
+            // the seat update produced hurt/stagger/action change/death.
+            productionInterrupt(int(i));
             first=false;
         }
         if(first)throw std::logic_error("party defeated");
