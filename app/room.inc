@@ -5,12 +5,30 @@ Phase announced=Phase::Idle;
 bool online=false,usingRoomTextures=false;
 int seatsShown=-1,roomZoom=0,roomBest=0;
 lan24::Pace pace;
+int64_t paintLast19=0;
+uint64_t paintGapSum19=0;
+uint32_t paintFrames19=0,paintMaxGap19=0;
+std::deque<Input> pendingRoom;
+unsigned pendingDownRoom=0;
+int64_t roomOverloadStart=0;
+uint64_t roomOverloadNs=0;
+uint32_t roomOverloadEvents=0,roomOverloadFrames=0,roomPendingMax=0;
+bool roomOverloadActive=false;
+std::string roomSaveKey19,roomSavePayload19;
+void resetRoomInput(){
+    pendingRoom.clear();pendingDownRoom=0;roomOverloadStart=0;roomOverloadNs=0;
+    roomOverloadEvents=roomOverloadFrames=roomPendingMax=0;roomOverloadActive=false;
+    roomSaveKey19.clear();roomSavePayload19.clear();
+}
 void announce(JNIEnv* j,jobject self,Phase state,const std::string& text={}){
     int seats=lobby.connected();
     if(announced==state&&(state!=Phase::Listening||seats==seatsShown))return;
     seatsShown=seats;
     announced=state;
-    if(state==Phase::Playing){pace={};clock19.resume();}
+    if(state==Phase::Playing){
+        pace={};clock19.resume();resetRoomInput();
+        paintLast19=0;paintGapSum19=0;paintFrames19=0;paintMaxGap19=0;
+    }
     auto cls=j->GetObjectClass(self);
     auto id=j->GetMethodID(cls,"roomStatus","(ILjava/lang/String;II)V");
     auto message=j->NewStringUTF(text.c_str());
@@ -39,18 +57,38 @@ void trackFor(JNIEnv* j,jobject self,const Play& p){
 int saveRoom(JNIEnv* j,jobject self,const Play& p){
     // Called once after the transport has exchanged matching
     // terminal digests. Local storage is never an input to network physics.
+    // Cache the exact merged payload per completion so a retried persistence
+    // call cannot merge the same earned pouch twice; a new room clears it.
     auto cls=j->GetObjectClass(self);
     auto readPouch=j->GetMethodID(cls,"readPouch","(ZZ)Ljava/lang/String;");
     auto record=j->GetMethodID(cls,"recordClear","(IIIIZZLjava/lang/String;)I");
-    auto data=(jstring)j->CallObjectMethod(self,readPouch,jboolean(validating),jboolean(p.hard));
-    if(!data||j->ExceptionCheck())return -1;
-    auto raw=j->GetStringUTFChars(data,nullptr);
-    if(!raw)return -1;
-    p21::Pouch stored;
-    bool valid=stored.decode(raw);
-    j->ReleaseStringUTFChars(data,raw);j->DeleteLocalRef(data);
-    if(!valid){j->DeleteLocalRef(cls);return -1;}
-    auto encoded=lan24::merged(stored,p.pouch).encode();
+    std::string key=std::to_string(p.stageIndex)+"/"+std::to_string(int(p.hard))+"/"+
+                    std::to_string(p.ticks)+"/"+std::to_string(p.completion.awards[0])+"/"+
+                    std::to_string(lobby.slot())+"/"+std::to_string(int(validating));
+    std::string encoded;
+    bool retried=key==roomSaveKey19&&!roomSavePayload19.empty();
+    if(!retried){
+        // Persistent two-phase ledger: reward is applied at most once. If the
+        // Commit barrier never completed, applySettlementReward refuses and
+        // the prepared record remains for offline reconciliation.
+        if(!lobby.applySettlementReward()){
+            LOG("room commit duplicate_or_uncommitted slot=%d stage=%d tick=%d",lobby.slot(),p.stageIndex+1,p.ticks);
+            j->DeleteLocalRef(cls);return -1;
+        }
+    }
+    if(retried) encoded=roomSavePayload19;
+    else{
+        auto data=(jstring)j->CallObjectMethod(self,readPouch,jboolean(validating),jboolean(p.hard));
+        if(!data||j->ExceptionCheck()){j->DeleteLocalRef(cls);return -1;}
+        auto raw=j->GetStringUTFChars(data,nullptr);
+        if(!raw){j->DeleteLocalRef(cls);return -1;}
+        p21::Pouch stored;
+        bool valid=stored.decode(raw);
+        j->ReleaseStringUTFChars(data,raw);j->DeleteLocalRef(data);
+        if(!valid){j->DeleteLocalRef(cls);return -1;}
+        encoded=lan24::merged(stored,p.pouch).encode();
+        roomSaveKey19=key;roomSavePayload19=encoded;
+    }
     auto saved=j->NewStringUTF(encoded.c_str());
     if(!saved)return -1;
     int best=j->CallIntMethod(self,record,p.ticks,p.score,p.props.opened,jint(p.bag.mask()),
@@ -62,7 +100,10 @@ int saveRoom(JNIEnv* j,jobject self,const Play& p){
     if(!text||encoded!=text)best=-1;
     if(text)j->ReleaseStringUTFChars(persisted,text);
     j->DeleteLocalRef(persisted);j->DeleteLocalRef(cls);
-    LOG("room commit slot=%d stage=%d tick=%d reward=%d saved=%d",lobby.slot(),p.stageIndex+1,p.ticks,p.completion.awards[0],best);
+    lan24::SettlementRecord sr;
+    const char* ledgerState=lobby.settlement(sr)?lan24::settlementStateName(uint8_t(sr.state)):"none";
+    LOG("room commit slot=%d stage=%d tick=%d reward=%d saved=%d retried=%d settle=%s",
+        lobby.slot(),p.stageIndex+1,p.ticks,p.completion.awards[0],best,int(retried),ledgerState);
     return best>0?best:-1;
 }
 void renderSetup(JNIEnv* j,jobject self){
@@ -80,7 +121,7 @@ void leave(JNIEnv* j,jobject self){
         roomSlot(j,self,false,game->stageIndex,game->gear);
         trackFor(j,self,*game);renderSetup(j,self);
     }
-    announce(j,self,Phase::Idle);
+    announce(j,self,Phase::Idle);resetRoomInput();
     queue19.clear();clock19.resume();lastFrame=start=0;motion.tick=-2;
 }
 int paintRoom(JNIEnv* j,jobject self,int w,int h,int64_t now,int buttons,uint64_t stick,int hz,bool option){
@@ -92,7 +133,8 @@ int paintRoom(JNIEnv* j,jobject self,int w,int h,int64_t now,int buttons,uint64_
     if(state==Phase::Loading){
         std::string key=world22::worlds[lobby.stage()].key;
         if(lobby.load(read(assets,key+(lobby.hard()?"_set_hard.dat":"_set.dat")),read(assets,key+"_hit.hit2"),true)){
-            usingRoomTextures=true;
+            usingRoomTextures=true;resetRoomInput();
+            paintLast19=0;paintGapSum19=0;paintFrames19=0;paintMaxGap19=0;
             auto& team=*lobby.game();
             roomSlot(j,self,true,lobby.stage(),team.player(lobby.slot()).gear);
             renderSetup(j,self);
@@ -108,18 +150,90 @@ int paintRoom(JNIEnv* j,jobject self,int w,int h,int64_t now,int buttons,uint64_
     }
     bool done=state==Phase::Cleared||state==Phase::Defeated;
     bool exiting=false;unsigned sounds=0;
+    if(state==Phase::Playing&&usingRoomTextures){
+        if(paintLast19&&now>paintLast19){
+            uint64_t gap=uint64_t(now-paintLast19);
+            paintGapSum19+=gap;++paintFrames19;
+            if(gap>paintMaxGap19)paintMaxGap19=gap>0xffffffffULL?0xffffffffu:uint32_t(gap);
+        }
+        paintLast19=now;
+    }
     if(state==Phase::Playing){
         auto& team=*lobby.game();
         int slot=lobby.slot();
-        clock19.update(now,queue19,[&](Input in){
-            if(exiting||(in.pressed&Pause)){exiting=true;return;}
+        auto sanitize=[](Input in){return unpack(in.down&8147u,in.pressed&8147u);};
+        auto localUI=[&](Input in){
+            if(exiting||(in.pressed&Pause)){exiting=true;return false;}
             if(in.pressed&Zoom)roomZoom=(roomZoom+1)%3;
-
-            pace.push(unpack(in.down&8147u,in.pressed&8147u));
-        },6000000000LL);
-        // A spare presentation callback at 90 Hz can retire a delayed
-        // sample without accruing a fresh tick. Never predict a remote input.
-        for(int burst=0;!exiting&&burst<3&&!pace.samples.empty();burst++){
+            return true;
+        };
+        auto tickInput=[&](Input in){
+            if(!localUI(in))return;
+            auto sample=sanitize(in);
+            if(!pace.push(sample))lobby.abort("输入积压超过上限");
+            else pendingDownRoom=sample.down;
+        };
+        auto capture=[&](Input in){
+            if(!localUI(in))return;
+            auto sample=sanitize(in);
+            if(sample.pressed||sample.down!=pendingDownRoom){
+                if(pendingRoom.size()>=128){lobby.abort("输入边沿积压超过128项上限");return;}
+                pendingRoom.push_back(sample);
+                pendingDownRoom=sample.down;
+                if(pendingRoom.size()>roomPendingMax)roomPendingMax=uint32_t(pendingRoom.size());
+            }
+        };
+        // Bounded backlog/backpressure policy:
+        //  * recoverable burst (< Pace::capacity samples): 60 Hz logical clock
+        //    continues and the up-to-3 step burst catches up.
+        //  * sustained overload: when Pace is full (or preserved transition
+        //    edges are replaying) wall-time accumulation stops by pinning
+        //    clock19.last to now; no sample is dropped or merged and no logical
+        //    tick is skipped. UI events are drained every display frame into
+        //    a lossless transition journal (bounded to 128, explicit abort on
+        //    overflow) so upstream Commands never fills to its 128 merge path.
+        auto drainUI=[&](){capture(queue19.through(now));};
+        if(roomOverloadActive&&pace.samples.empty()&&pendingRoom.empty()){
+            roomOverloadNs+=uint64_t(std::max<int64_t>(0,now-roomOverloadStart));
+            roomOverloadActive=false;
+        }
+        if((pace.full()||!pendingRoom.empty())&&!roomOverloadActive){
+            roomOverloadActive=true;++roomOverloadEvents;roomOverloadStart=now;
+        }
+        if(!pendingRoom.empty()){
+            if(clock19.last&&now>clock19.last)clock19.last=now;
+            drainUI();
+            if(!pace.full()){
+                auto sample=pendingRoom.front();pendingRoom.pop_front();
+                if(!pace.push(sample))lobby.abort("输入积压超过上限");
+                else pendingDownRoom=sample.down;
+            }
+        }else if(pace.full()||roomOverloadActive){
+            if(clock19.last&&now>clock19.last)clock19.last=now;
+            drainUI();
+        }else{
+            auto update=[&](int64_t at){
+                clock19.update(at,queue19,tickInput,6000000000LL);
+            };
+            constexpr int64_t maxDelta=6000000000LL;
+            if(clock19.last&&now>clock19.last){
+                int64_t dt=std::min<int64_t>(now-clock19.last,maxDelta);
+                int64_t due=(clock19.scaled+dt*60)/1000000000LL;
+                int64_t roomTicks=int64_t(pace.room());
+                if(due>roomTicks&&roomTicks>=0){
+                    int64_t need=roomTicks*1000000000LL-clock19.scaled;
+                    int64_t dtLimit=need>0?(need+59)/60:0;
+                    update(clock19.last+dtLimit);
+                }else update(now);
+            }else update(now);
+        }
+        bool frozen=pace.full()||!pendingRoom.empty()||roomOverloadActive;
+        if(frozen)++roomOverloadFrames;
+        // Up to six queued canonical samples may retire per presentation
+        // callback during catch-up/recovery (still one input sample per tick).
+        // A spare 90 Hz callback retires a delayed sample without a fresh tick.
+        // Never predict a remote input.
+        for(int burst=0;!exiting&&burst<6&&!pace.samples.empty();burst++){
             if(hz>60){
                 motion.before(team.world);
                 auto& f=team.player(slot).foot;motion.hero={f.x,f.y};motion.zoom=roomZoom;
@@ -140,9 +254,24 @@ int paintRoom(JNIEnv* j,jobject self,int w,int h,int64_t now,int buttons,uint64_
     if(state==Phase::Cleared&&!roomBest){
         const auto& team=*lobby.game();
         auto m=lobby.timing();
-        LOG("room timing ticks=%u turns=%u gaps=%u empty_us=%llu max_gap_us=%u sim_us=%llu max_sim_us=%u net_us=%llu max_turn_us=%u peak_debt=%d",
+        uint64_t overloadNow=roomOverloadNs+(roomOverloadActive&&roomOverloadStart?uint64_t(std::max<int64_t>(0,now-roomOverloadStart)):0);
+        LOG("room timing ticks=%u turns=%u gaps=%u empty_us=%llu max_gap_us=%u sim_us=%llu max_sim_us=%u net_us=%llu max_turn_us=%u peak_debt=%d wake_us=%llu max_wake_us=%u write_us=%llu max_write_us=%u read_us=%llu max_read_us=%u display_frames=%u display_avg_gap_us=%llu display_max_gap_us=%u overload_events=%u overload_frames=%u overload_ms=%llu pending_peak=%u pace_cap=%u rejected=%u",
             m.updates,m.turns,m.starved,(unsigned long long)m.emptyUs,m.longestGap,(unsigned long long)m.physicsUs,
-            m.slowestUpdate,(unsigned long long)m.networkUs,m.slowestTurn,pace.peak);
+            m.slowestUpdate,(unsigned long long)m.networkUs,m.slowestTurn,pace.peak,
+            (unsigned long long)m.wakeUs,m.slowestWake,(unsigned long long)m.writeUs,m.slowestWrite,
+            (unsigned long long)m.readUs,m.slowestRead,paintFrames19,
+            (unsigned long long)(paintFrames19?paintGapSum19/paintFrames19:0ULL),paintMaxGap19,
+            roomOverloadEvents,roomOverloadFrames,(unsigned long long)(overloadNow/1000000ULL),
+            roomPendingMax,unsigned(lan24::Pace::capacity),pace.rejected);
+        if(lobby.slot()==0){
+            for(int i=1;i<6;++i){
+                const auto& st=m.seats[i];
+                if(!st.turns)continue;
+                LOG("room seat=%d turns=%u arrive_avg_us=%llu arrive_max_us=%u read_avg_us=%llu read_max_us=%u",
+                    i,st.turns,(unsigned long long)(st.arriveUs/st.turns),st.slowestArrive,
+                    (unsigned long long)(st.readUs/st.turns),st.slowestRead);
+            }
+        }
         LOG("room terminal tick=%d hash=%016llx members=%zu claimed=%u",team.world.ticks,(unsigned long long)team.digest(),team.size(),unsigned(team.world.completion.claimed));
     }
     if(!usingRoomTextures){

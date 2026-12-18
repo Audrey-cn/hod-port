@@ -1,12 +1,14 @@
 #include "room.hpp"
 #include "../session/native.hpp"
 #include "../session/wire.hpp"
+#include "settlement.hpp"
 #include <arpa/inet.h>
 #include <fcntl.h>
 #include <netinet/tcp.h>
 #include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#include <atomic>
 #include <cerrno>
 #include <chrono>
 #include <condition_variable>
@@ -23,7 +25,7 @@ using sync20::put32;
 using Clock=std::chrono::steady_clock;
 using Deadline=Clock::time_point;
 using native19::Input;
-constexpr uint32_t revision=0x1a0002; // Bump on any simulation or wire change.
+constexpr uint32_t revision=0x1a0003; // Bump on any simulation or wire change.
 constexpr int delay=2;
 constexpr auto ioTimeout=6s,loadTimeout=30s;
 struct Failure {const char* text; State state=State::Failed;};
@@ -102,10 +104,10 @@ void transfer(int fd,int cancel,bool sendData,uint8_t* bytes,size_t length,Deadl
         bytes+=n;length-=size_t(n);
     }
 }
-enum Kind:uint8_t {Hello=1,Invite,Reject,Ready,Keys,Victory,Loss,Receipt,Lobby};
+enum Kind:uint8_t {Hello=1,Invite,Reject,Ready,Keys,Victory,Loss,Receipt,Lobby,Commit};
 // Six canonical profiles use 568 bytes. Ready adds an eight-byte digest.
 constexpr size_t maxPayload=28+90*maxPlayers+8;
-struct Packet {uint8_t kind;Bytes body;};
+struct Packet {uint8_t kind=0;Bytes body;};
 struct Link {
     int fd,cancel;
     void write(uint8_t kind,View payload,Deadline end)const {
@@ -133,6 +135,7 @@ struct Turn {
     uint64_t proof=0;
     Input keys{};
     Kind kind=Keys;
+    Deadline sampled{};
     Bytes bytes(uint32_t id)const{
         Bytes body;body.reserve(24);
         put32(body,id);put32(body,index);putHash(body,proof);
@@ -151,27 +154,147 @@ unsigned sanitize(unsigned mask){
 // canonical frame. A socket owns exactly one seat; clients cannot submit
 // another player's keys. Every process simulates all players locally.
 using Batch=std::array<Input,maxPlayers>;
+uint64_t usecs(Deadline a,Deadline b){
+    return uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(b-a).count());
+}
+struct LinkStat {
+    uint32_t writeUs=0,readUs=0;
+    std::array<uint32_t,maxPlayers> arriveUs{};
+    std::array<uint32_t,maxPlayers> seatReadUs{};
+    std::array<uint8_t,maxPlayers> present{};
+};
+struct Delivered {
+    uint32_t queuedUs=0,writeUs=0,readUs=0,waitUs=0,turn=0;
+    uint8_t localSeat=0;
+    bool hostSeats=false;
+    LinkStat stat{};
+};
 struct Group {
     std::vector<Link> links;
     int slot;
     int count;
+    // Parallel nonblocking write to every link. One slow/blocked seat cannot
+    // delay bytes destined for the remaining seats; the call still completes
+    // only after every link has accepted the complete frame.
     void broadcast(Kind kind,View bytes,Deadline end)const{
-        for(auto link:links)link.write(kind,bytes,end);
+        if(links.empty())return;
+        Bytes out{'L','N',1,uint8_t(kind)};
+        check(bytes.size()<=maxPayload,"发送数据过长");
+        put32(out,uint32_t(bytes.size()));
+        out.insert(out.end(),bytes.begin(),bytes.end());
+#ifdef MSG_NOSIGNAL
+        constexpr int flags=MSG_NOSIGNAL;
+#else
+        constexpr int flags=0;
+#endif
+        std::vector<size_t> pending(links.size()), offset(links.size(),0);
+        for(size_t i=0;i<pending.size();++i)pending[i]=i;
+        while(!pending.empty()){
+            std::array<pollfd,maxPlayers+1> wait{};
+            wait[0]={links.front().cancel,POLLIN,0};
+            for(size_t j=0;j<pending.size();++j)wait[j+1]={links[pending[j]].fd,POLLOUT,0};
+            auto remaining=std::chrono::ceil<std::chrono::milliseconds>(end-Clock::now()).count();
+            check(remaining>0,"等待局域网连接超时");
+            int rc=poll(wait.data(),int(pending.size()+1),int(remaining));
+            if(rc<0&&errno==EINTR)continue;
+            check(rc>=0,"局域网连接中断");
+            if(wait[0].revents)throw Cancelled{};
+            std::vector<size_t> keep;
+            keep.reserve(pending.size());
+            for(size_t j=0;j<pending.size();++j){
+                auto i=pending[j];
+                if(!(wait[j+1].revents&(POLLOUT|POLLHUP|POLLERR))){keep.push_back(i);continue;}
+                auto fd=links[i].fd;
+                auto& at=offset[i];
+                while(at<out.size()){
+                    auto n=send(fd,out.data()+at,out.size()-at,flags);
+                    if(n<0&&errno==EINTR)continue;
+                    if(n<0&&(errno==EAGAIN||errno==EWOULDBLOCK))break;
+                    if(n<=0)throw Failure{"对方已离开房间",State::Closed};
+                    at+=size_t(n);
+                }
+                if(at<out.size())keep.push_back(i);
+            }
+            pending.swap(keep);
+        }
+    }
+    // Parallel gather of one complete LN frame from every link. Preserves
+    // per-seat first-byte/completion timestamps and leaves any subsequent
+    // pipelined frames in the socket buffer.
+    std::vector<Packet> gather(Deadline deadline,Deadline turnStart,LinkStat* stat=nullptr)const{
+        std::vector<Packet> out(links.size());
+        struct Part {Bytes data;uint32_t expect=0;Deadline first{};};
+        std::vector<Part> parts(links.size());
+        std::vector<size_t> remaining(links.size());
+        for(size_t i=0;i<remaining.size();++i)remaining[i]=i;
+        while(!remaining.empty()){
+            std::array<pollfd,maxPlayers+1> wait{};
+            wait[0]={links.front().cancel,POLLIN,0};
+            for(size_t j=0;j<remaining.size();++j)wait[j+1]={links[remaining[j]].fd,POLLIN,0};
+            auto ms=std::chrono::ceil<std::chrono::milliseconds>(deadline-Clock::now()).count();
+            check(ms>0,"等待局域网连接超时");
+            int rc=poll(wait.data(),int(remaining.size()+1),int(ms));
+            if(rc<0&&errno==EINTR)continue;
+            check(rc>=0,"局域网连接中断");
+            if(wait[0].revents)throw Cancelled{};
+            std::vector<size_t> keep;
+            keep.reserve(remaining.size());
+            for(size_t j=0;j<remaining.size();++j){
+                auto i=remaining[j];
+                auto& part=parts[i];
+                if(wait[j+1].revents&(POLLIN|POLLHUP|POLLERR)){
+                    auto fd=links[i].fd;
+                    for(;;){
+                        if(part.expect==0&&part.data.size()==8){
+                            check(part.data[0]=='L'&&part.data[1]=='N'&&part.data[2]==1,"对方协议版本不匹配");
+                            auto n=get32(sync20::View(part.data.data(),8),4);
+                            check(n<=maxPayload&&(part.data[3]!=Hello||n==124),"收到无效数据长度");
+                            part.expect=uint32_t(8+n);
+                            if(n==0)break;
+                            continue;
+                        }
+                        size_t want=part.expect?part.expect-part.data.size():8-part.data.size();
+                        if(!want)break;
+                        uint8_t tmp[256];
+                        auto n=recv(fd,tmp,std::min(want,sizeof(tmp)),0);
+                        if(n<0&&errno==EINTR)continue;
+                        if(n<0&&(errno==EAGAIN||errno==EWOULDBLOCK))break;
+                        if(n<0)throw Failure{"局域网连接中断"};
+                        if(n==0)throw Failure{"对方已离开房间",State::Closed};
+                        if(part.first==Deadline{})part.first=Clock::now();
+                        part.data.insert(part.data.end(),tmp,tmp+n);
+                    }
+                }
+                if(part.expect==0||part.data.size()<part.expect){keep.push_back(i);continue;}
+                auto r1=Clock::now();
+                auto r0=part.first==Deadline{}?r1:part.first;
+                out[i]=Packet{part.data[3],Bytes(part.data.begin()+8,part.data.end())};
+                if(stat){
+                    int seat=int(i)+1;
+                    stat->present[seat]=1;
+                    stat->arriveUs[seat]=uint32_t(usecs(turnStart,r1));
+                    stat->seatReadUs[seat]=uint32_t(usecs(r0,r1));
+                    stat->readUs=std::max(stat->seatReadUs[seat],stat->readUs);
+                }
+            }
+            remaining.swap(keep);
+        }
+        return out;
     }
     void barrier(Kind kind,View own,Deadline end,const char* error)const{
         if(count==2)return links.front().compare(kind,own,end,error);
         if(slot)return links.front().compare(kind,own,end,error);
         // No client receives a successful result before *all* peers
-        // have submitted the matching proof. This includes Receipt.
-        for(auto link:links){
-            auto part=link.read(end);
+        // have submitted the matching proof. This includes Receipt and Commit.
+        auto packets=gather(end,Clock::now());
+        for(auto& part:packets)
             check(part.kind==kind&&std::ranges::equal(part.body,own),error);
-        }
         broadcast(kind,own,end);
     }
-    Batch turn(uint32_t id,const Turn& t,Deadline sent={})const{
+    Batch turn(uint32_t id,const Turn& t,Deadline sent={},LinkStat* stat=nullptr)const{
         bool posted=sent!=Deadline{};
         auto deadline=(posted?sent:Clock::now())+ioTimeout;
+        auto turnStart=Clock::now();
         auto own=t.bytes(id);
         auto verify=[&](const Packet& remote,size_t size){
             check(remote.kind==Keys&&remote.body.size()==size&&
@@ -186,27 +309,43 @@ struct Group {
         frame[slot]=t.keys;
         if(count==2){
             auto link=links.front();
-            if(!posted)link.write(Keys,own,deadline);
-            auto incoming=link.read(deadline);
+            if(!posted){
+                auto w0=Clock::now();link.write(Keys,own,deadline);
+                if(stat)stat->writeUs+=uint32_t(usecs(w0,Clock::now()));
+            }
+            auto r0=Clock::now();auto incoming=link.read(deadline);auto r1=Clock::now();
             verify(incoming,own.size());
             frame[slot^1]=decode(incoming.body,16);
+            if(stat){
+                int remote=slot^1;
+                stat->present[remote]=1;
+                stat->arriveUs[remote]=uint32_t(usecs(turnStart,r1));
+                stat->seatReadUs[remote]=uint32_t(usecs(r0,r1));
+                stat->readUs=std::max(stat->readUs,stat->seatReadUs[remote]);
+            }
         }else if(!slot){
             own.reserve(16+8*count);
-            int next=1;
-            for(auto link:links){
-                auto incoming=link.read(deadline);
+            auto packets=gather(deadline,turnStart,stat);
+            for(int seat=1;seat<count;++seat){
+                auto& incoming=packets[seat-1];
                 verify(incoming,24);
-                frame[next++]=decode(incoming.body,16);
+                frame[seat]=decode(incoming.body,16);
                 own.insert(own.end(),incoming.body.begin()+16,incoming.body.end());
             }
+            auto w0=Clock::now();
             broadcast(Keys,own,deadline);
+            if(stat)stat->writeUs+=uint32_t(usecs(w0,Clock::now()));
         }else{
             auto link=links.front();
-            if(!posted)link.write(Keys,own,deadline);
-            auto incoming=link.read(deadline);
+            if(!posted){
+                auto w0=Clock::now();link.write(Keys,own,deadline);
+                if(stat)stat->writeUs+=uint32_t(usecs(w0,Clock::now()));
+            }
+            auto r0=Clock::now();auto incoming=link.read(deadline);auto r1=Clock::now();
             verify(incoming,16+8*count);
             for(int i=0;i<count;++i)frame[i]=decode(incoming.body,16+i*8);
             check(frame[slot].down==t.keys.down&&frame[slot].pressed==t.keys.pressed,"本机操作与广播不符");
+            if(stat)stat->readUs=std::max(stat->readUs,uint32_t(usecs(r0,r1)));
         }
         return frame;
     }
@@ -233,14 +372,32 @@ struct Room::Impl {
     std::deque<Turn> requests;
     std::deque<Batch> received;
     bool stopping=false;
+    // P0: a transport failure during Playing is deferred until the game thread
+    // has consumed every canonical batch already delivered (up to
+    // lastDelivered). All seats therefore stop on the same last agreed tick
+    // instead of racing state polling against one queued batch.
+    bool pendingFailure=false;
+    std::string pendingError;
+    State pendingState=State::Failed;
+    uint32_t lastDelivered=0;
+    Deadline lastStep{};
+    SettlementLedger ledger;
+    SettlementRecord settlement;
 
     // All fields below are confined to the game thread.
     std::unique_ptr<native19::Coop> scene;
     uint32_t scheduled=0;
     unsigned edges=0;
-    bool finishing=false;
+    std::atomic<bool> finishing{false};
 
-    explicit Impl(Config c):cfg(std::move(c)),seat(cfg.host?0:1){}
+    explicit Impl(Config c):cfg(std::move(c)),seat(cfg.host?0:1){
+        if(cfg.ledger.empty()){
+            if(const char* env=std::getenv("HOD_LEDGER"))cfg.ledger=env;
+#ifdef __ANDROID__
+            else cfg.ledger="/data/user/0/dev.audrey.hod.native19/files/hod-settlement.ledger";
+#endif
+        }
+    }
     ~Impl(){stop();}
     void stop(){
         if(!thread.joinable())return;
@@ -254,13 +411,25 @@ struct Room::Impl {
     }
     void fail(Failure e){
         std::lock_guard lock(mutex);
-        if(status!=State::Failed&&status!=State::Closed){error=e.text;status=e.state;}
+        if(status==State::Failed||status==State::Closed)return;
+        pendingFailure=true;pendingError=e.text;pendingState=e.state;
+        if(status!=State::Playing||finishing.load()){
+            error=e.text;status=e.state;
+        }
         signal.notify_one();
     }
     void set(State s){
         std::lock_guard lock(mutex);
         if(stopping||status==State::Failed)throw Cancelled{};
         status=s;
+    }
+    void markSettlementCommitted(){
+        std::lock_guard lock(mutex);
+        if(settlement.state!=SettlementRecord::Prepared)return;
+        settlement.state=SettlementRecord::Committed;
+        if(!cfg.ledger.empty()){
+            ledger.path=cfg.ledger;ledger.rec=settlement;ledger.commit();
+        }
     }
     bool start(){
         try{
@@ -440,7 +609,7 @@ struct Room::Impl {
     // proof ordering. Socket ownership stays entirely on this worker.
     void client(const Group& group,uint32_t id){
         auto link=group.links.front();
-        struct Pending {Turn turn; Deadline sent;};
+        struct Pending {Turn turn; Deadline sent; uint32_t queuedUs=0,writeUs=0;};
         std::deque<Pending> flight;
         for(;;){
             std::unique_lock lock(mutex);
@@ -451,9 +620,14 @@ struct Room::Impl {
             while(!requests.empty()&&requests.front().kind==Keys){
                 auto t=requests.front();requests.pop_front();
                 lock.unlock();
+                auto wakeAt=Clock::now();
+                uint32_t queuedUs=t.sampled==Deadline{}?0u:uint32_t(usecs(t.sampled,wakeAt));
                 check(flight.size()<=size_t(delay),"待确认帧过多");
-                flight.push_back({t,Clock::now()});
+                auto sentAt=Clock::now();
+                flight.push_back({t,sentAt,queuedUs,0});
+                auto w0=Clock::now();
                 link.write(Keys,t.bytes(id),flight.back().sent+ioTimeout);
+                flight.back().writeUs=uint32_t(usecs(w0,Clock::now()));
                 lock.lock();
                 profile.deepest=std::max(profile.deepest,uint32_t(flight.size()));
             }
@@ -471,19 +645,53 @@ struct Room::Impl {
                 while(read(wakeRead.n,buf,sizeof(buf))>0){}
             }
             if(fds[2].revents){
-                auto batch=group.turn(id,p.turn,p.sent);
-                deliver(batch,p.sent);
+                LinkStat st;
+                auto batch=group.turn(id,p.turn,p.sent,&st);
+                Delivered d;
+                d.queuedUs=p.queuedUs;d.writeUs=p.writeUs;d.readUs=st.readUs;
+                d.turn=p.turn.index;d.localSeat=uint8_t(group.slot);d.hostSeats=false;
+                deliver(batch,p.sent,d);
                 flight.pop_front();
             }
         }
     }
-    void deliver(const Batch& batch,Deadline start){
+    void deliver(const Batch& batch,Deadline start,const Delivered& d){
         auto us=elapsedUs(start);
         std::lock_guard lock(mutex);
         profile.networkUs+=us;++profile.turns;
         profile.slowestTurn=std::max(profile.slowestTurn,us);
+        profile.wakeUs+=d.queuedUs;
+        profile.slowestWake=std::max(profile.slowestWake,d.queuedUs);
+        profile.writeUs+=d.writeUs;
+        profile.slowestWrite=std::max(profile.slowestWrite,d.writeUs);
+        profile.readUs+=d.readUs;
+        profile.slowestRead=std::max(profile.slowestRead,d.readUs);
+        if(d.hostSeats){
+            for(int i=1;i<maxPlayers;++i)if(d.stat.present[i]){
+                auto& s=profile.seats[i];
+                ++s.turns;
+                s.arriveUs+=d.stat.arriveUs[i];
+                s.readUs+=d.stat.seatReadUs[i];
+                s.slowestArrive=std::max(s.slowestArrive,d.stat.arriveUs[i]);
+                s.slowestRead=std::max(s.slowestRead,d.stat.seatReadUs[i]);
+            }
+        }
+        if(cfg.trace){
+            auto row=[&](uint8_t stage,int seat,uint32_t value){
+                profile.trace.push_back(TraceRow{d.turn,stage,uint8_t(seat),value});
+            };
+            row(TraceWake,d.localSeat,d.queuedUs);
+            row(TraceWrite,d.localSeat,d.writeUs);
+            row(TraceRead,d.localSeat,d.readUs);
+            row(TraceWait,d.localSeat,uint32_t(us));
+            if(d.hostSeats)for(int i=1;i<maxPlayers;++i)if(d.stat.present[i]){
+                row(TraceArrive,i,d.stat.arriveUs[i]);
+                row(TraceRead,i,d.stat.seatReadUs[i]);
+            }
+        }
         check(received.size()<=delay,"输入缓冲溢出");
         received.push_back(batch);
+        lastDelivered=std::max(lastDelivered,d.turn);
     }
     void run(){
         Fd socketFd(socket(AF_INET,SOCK_STREAM,0));
@@ -509,7 +717,7 @@ struct Room::Impl {
         // same number of packets even when one render loop stalls at victory.
         {
             std::lock_guard lock(mutex);
-            received.resize(delay);status=State::Playing;
+            received.resize(delay);status=State::Playing;lastStep=Clock::now();
         }
 #ifndef HOD_SERIAL_GUEST
         if(seat)client(group,agreed.session);
@@ -523,14 +731,27 @@ struct Room::Impl {
             }
             if(t.kind!=Keys){
                 auto body=t.bytes(agreed.session);
+                // Three terminal barriers: result agreement, receipt handoff,
+                // then commit. No seat reports Cleared until the commit barrier
+                // has been acknowledged by every peer; a receipt broadcast
+                // interrupted for one seat therefore aborts all seats instead
+                // of persisting a partial subset. The final commit broadcast
+                // itself remains a last-message failure window.
                 group.barrier(t.kind,body,Clock::now()+ioTimeout,"结算结果不同步");
                 group.barrier(Receipt,body,Clock::now()+ioTimeout,"仍有队友未确认结算");
+                group.barrier(Commit,body,Clock::now()+ioTimeout,"终局确认中断");
+                if(t.kind==Victory)markSettlementCommitted();
                 set(t.kind==Victory?State::Cleared:State::Defeated);
                 return;
             }
             auto start=Clock::now();
-            auto batch=group.turn(agreed.session,t);
-            deliver(batch,start);
+            uint32_t queuedUs=t.sampled==Deadline{}?0u:uint32_t(usecs(t.sampled,start));
+            LinkStat st;
+            auto batch=group.turn(agreed.session,t,{},&st);
+            Delivered d;
+            d.queuedUs=queuedUs;d.writeUs=st.writeUs;d.readUs=st.readUs;
+            d.turn=t.index;d.localSeat=0;d.hostSeats=true;d.stat=st;
+            deliver(batch,start,d);
         }
     }
 
@@ -564,49 +785,76 @@ struct Room::Impl {
     }
 
     bool step(Input input){
-        if(!scene||finishing)return false;
+        if(!scene)return false;
         try{
             Batch inputs{};
             auto& world=scene->world;
             uint32_t next=world.ticks+1;
+            bool draining=false;
             {
                 std::lock_guard lock(mutex);
-                if(status!=State::Playing)return false;
-                edges|=input.pressed;
-                if(scheduled<next){
-                    check(scheduled+1==next&&requests.size()<=delay,"本机帧序异常");
-                    // Fingerprint the last committed tick every half second.
-                    // The frame number is always checked, even between hashes.
-                    uint64_t hash=world.ticks%30==0?scene->digest():0;
-                    requests.push_back(Turn{next+delay,hash,native19::unpack(sanitize(input.down),sanitize(edges))});
-                    edges=0;scheduled=next;signal.notify_one();
-#ifndef HOD_SERIAL_GUEST
-                    if(seat){
-                        unsigned char byte=1;
-                        while(write(wakeWrite.n,&byte,1)<0){
-                            if(errno==EINTR)continue;
-                            check(errno==EAGAIN||errno==EWOULDBLOCK,"输入信号异常");break;
-                        }
-                    }
-#endif
-                }
-                if(received.empty()){
-                    if(emptySince==Deadline{}){++profile.starved;emptySince=Clock::now();}
+                lastStep=Clock::now();
+                if(finishing.load()){
+                    if(pendingFailure){error=pendingError;status=pendingState;signal.notify_all();pendingFailure=false;}
                     return false;
                 }
-                if(emptySince!=Deadline{}){
-                    auto us=elapsedUs(emptySince);profile.emptyUs+=us;
-                    profile.longestGap=std::max(profile.longestGap,us);emptySince={};
+                if(status!=State::Playing)return false;
+                if(pendingFailure){
+                    if(received.empty()||uint32_t(world.ticks)>=lastDelivered){
+                        error=pendingError;status=pendingState;signal.notify_all();pendingFailure=false;
+                        return false;
+                    }
+                    inputs=received.front();received.pop_front();
+                    draining=true;
+                }else{
+                    edges|=input.pressed;
+                    if(scheduled<next){
+                        check(scheduled+1==next&&requests.size()<=delay,"本机帧序异常");
+                        // Fingerprint the last committed tick every half second.
+                        // The frame number is always checked, even between hashes.
+                        uint64_t hash=world.ticks%30==0?scene->digest():0;
+                        Turn request{next+delay,hash,native19::unpack(sanitize(input.down),sanitize(edges))};
+                        request.sampled=Clock::now();
+                        requests.push_back(request);
+                        edges=0;scheduled=next;signal.notify_one();
+#ifndef HOD_SERIAL_GUEST
+                        if(seat){
+                            unsigned char byte=1;
+                            while(write(wakeWrite.n,&byte,1)<0){
+                                if(errno==EINTR)continue;
+                                check(errno==EAGAIN||errno==EWOULDBLOCK,"输入信号异常");break;
+                            }
+                        }
+#endif
+                    }
+                    if(received.empty()){
+                        if(emptySince==Deadline{}){++profile.starved;emptySince=Clock::now();}
+                        return false;
+                    }
+                    if(emptySince!=Deadline{}){
+                        auto us=elapsedUs(emptySince);profile.emptyUs+=us;
+                        profile.longestGap=std::max(profile.longestGap,us);emptySince={};
+                    }
+                    inputs=received.front();received.pop_front();
                 }
-                inputs=received.front();received.pop_front();
             }
             auto simStart=Clock::now();
             scene->advance(std::span(inputs).first(scene->size()));
             auto cost=elapsedUs(simStart);
-            // Only the game thread touches these three fields.
-            profile.physicsUs+=cost;++profile.updates;
-            profile.slowestUpdate=std::max(profile.slowestUpdate,cost);
+            {
+                std::lock_guard lock(mutex);
+                profile.physicsUs+=cost;++profile.updates;
+                profile.slowestUpdate=std::max(profile.slowestUpdate,cost);
+                if(cfg.trace)profile.trace.push_back(TraceRow{uint32_t(world.ticks),TraceSim,uint8_t(seat),cost});
+            }
             check(uint32_t(world.ticks)==next,"共享世界时钟异常");
+            if(draining){
+                std::lock_guard lock(mutex);
+                if(pendingFailure&&(received.empty()||uint32_t(world.ticks)>=lastDelivered)){
+                    error=pendingError;status=pendingState;signal.notify_all();pendingFailure=false;
+                }
+                return true;
+            }
             int count=int(scene->size());
             bool alive=false;
             for(int i=0;i<count;++i)alive|=scene->player(i).hp>0;
@@ -614,9 +862,23 @@ struct Room::Impl {
                 check(!world.cleared||(world.completion.claimed==(1u<<count)-1&&world.completion.members==count&&
                       world.completion.owner>=0&&world.completion.owner<count&&
                       world.completion.frame==world.ticks),"联机结算不完整");
-                finishing=true;
+                finishing.store(true);
+                uint64_t digest=scene->digest();
+                Turn end{next,digest,{},world.cleared?Victory:Loss};
+                end.sampled=Clock::now();
                 std::lock_guard lock(mutex);
-                requests.push_back(Turn{next,scene->digest(),{},world.cleared?Victory:Loss});
+                if(world.cleared){
+                    SettlementRecord rec;
+                    rec.session=party.session;rec.stage=party.stage;rec.hard=party.hard;
+                    rec.ticks=uint32_t(world.ticks);rec.digest=digest;
+                    rec.members=world.completion.members;rec.claimed=world.completion.claimed;
+                    rec.awards=world.completion.awards;rec.state=SettlementRecord::Prepared;
+                    settlement=rec;
+                    if(!cfg.ledger.empty()){
+                        ledger.path=cfg.ledger;ledger.prepare(rec);
+                    }
+                }
+                requests.push_back(end);
                 signal.notify_one();
             }
             return true;
@@ -630,9 +892,23 @@ Room::Room()=default;
 Room::~Room()=default;
 bool Room::start(Config c){stop();p=std::make_unique<Impl>(std::move(c));return p->start();}
 void Room::stop(){p.reset();}
+void Room::abort(const std::string& reason){
+    if(!p)return;
+    std::lock_guard lock(p->mutex);
+    if(p->status!=State::Playing&&p->status!=State::Ready&&p->status!=State::Loading)return;
+    p->error=reason;p->status=State::Failed;p->signal.notify_one();
+}
 State Room::state()const{
     if(!p)return State::Idle;
-    std::lock_guard lock(p->mutex);return p->status;
+    std::lock_guard lock(p->mutex);
+    // A game loop that stopped calling step (e.g. timed-out idle test or
+    // backgrounded UI) must still observe a transport failure promptly; an
+    // active loop drains queued canonical batches within a frame or two.
+    if(p->pendingFailure&&p->status==State::Playing&&
+       (p->lastStep==Deadline{}||Clock::now()-p->lastStep>std::chrono::milliseconds(1000))){
+        p->error=p->pendingError;p->status=p->pendingState;p->pendingFailure=false;
+    }
+    return p->status;
 }
 std::string Room::reason()const{
     if(!p)return {};
@@ -679,4 +955,20 @@ bool Room::presentable(){
 }
 native19::Coop* Room::game(){return p?p->scene.get():nullptr;}
 bool Room::step(native19::Input input){return p&&p->step(input);}
+bool Room::settlement(SettlementRecord& out)const{
+    if(!p)return false;
+    std::lock_guard lock(p->mutex);
+    if(p->settlement.state==SettlementRecord::None)return false;
+    out=p->settlement;return true;
+}
+bool Room::applySettlementReward(){
+    if(!p)return false;
+    std::lock_guard lock(p->mutex);
+    if(p->settlement.state!=SettlementRecord::Committed)return false;
+    p->settlement.state=SettlementRecord::Applied;
+    if(!p->cfg.ledger.empty()){
+        p->ledger.path=p->cfg.ledger;p->ledger.rec=p->settlement;p->ledger.save();
+    }
+    return true;
+}
 }

@@ -47,3 +47,65 @@ Mac 命令的章号从 1 起算，按键文件路径相对于 lan 目录。`--ro
 - 执行 `bash lan/latency.sh`。六个独立进程通过环回代理比较串行开关、并行发送与一席停顿。延迟参数为单程毫秒，额外调度时间不固定。累计 241 步按首尾间 240 个间隔计速。
 - `bash party/all.sh` 使用三组角色配对，分别在六个进程中检查三对同时合体。每一步的状态摘要都纳入最终轨迹值。
 - `room timing` 的 gaps 为逻辑步请求没有输入可读的次数，empty_us 包括下一次调度前的时间。每个回合的网络耗时还包含其他席位准备输入的时间，不能当作纯网络延迟。终局要求所有席位交出相同摘要及回执。最后一次广播异常中断仍可能造成跨设备落盘不一致。
+
+## P27 同步等待、逐席时点、故障回归与 R2 有界积压
+
+### R1 修复与量测
+- `lan/pace.hpp` 由 P26 的 360 尾部合并改为无损 run-length 样本队列：连续无 pressed 的相同样本压缩计数，带 pressed 边沿样本独立保存，重试只清一次边沿。P26 差异证据 `logs/p27-pace-before.log` vs `p27-pace-after.log`：600 样本 `applied=360 peak=359 strike_edges=1` → `applied=600 peak=599 strike_edges=2`。
+- `lan/room.cpp/.hpp` 终局增加第三道 `Commit` 屏障（revision `0x1a0003`）；`Timing` 增加 `wakeUs/writeUs/readUs`、`seats[6]` 逐席到达/读取与可选 `Config::trace` 样本；profile 写入全部置于 mutex；`Group::gather` 并行 poll 逐席收完整 LN 帧（Keys 与终局屏障共用），`Group::broadcast` 并行非阻塞 poll 写所有链接；`Room::abort(reason)` 显式本地失败。
+- 终局 Receipt 阶段中断：`logs/p27-terminal-before-receipt-s2c.log` 5/6 cleared+1 closed → `logs/p27-terminal-after-receipt-s2c.log` 0/6 cleared，摘要仍 `220e5d10c25c2069`。R2 复核 `r2-terminal-receipt-loss-s2c.log` 仍 0/6。
+- 独立进程工具：`sync.py`（clean/stall 360ms/burst 180ms/partial 5-35-25ms 拆分/断线/慢链路 100ms 延迟）、`faultrelay.py`、`terminal.py`（六真实 `lan-mac` 第四章路线终局故障）、`mac.cpp` 新增 `LAN_PORT/LAN_TRACE` 与 `perf` 输出、`app/room.inc` 扩展 `room timing` 与房主 `room seat=N` 日志。旧 `evidence/check26.py` 离线核验 PASS。
+- R1 慢链路同输入（target900，`SYNC_LATE=1` 800..855 按下/松开/再次按下）：无界 R1 `swings=3x6 digest=b763e74ca4d0da91 peak=359`；无损 R1 `swings=4x6 digest=c145ae29021fcfd3 peak=1205`；clean 摘要修复前后 `a7813c146d64a058`。
+
+### R2 有界积压、过载处置与 128 上游边界
+- `Pace` 固定 `capacity=120`（60Hz 下 2s）；`full()/room()`；满时 `push()` 返回 false、`rejected++`，不合并/覆盖。可恢复突发低于容量时逻辑时钟继续并按每绘制最多 3 步追帧；持续带宽不足达到容量时进入过载保持：暂停生成新逻辑样本并保持到积压完全排空后再恢复采样（不丢样本/边沿、不跳逻辑 tick、不改 30 步摘要校验）。
+- `lan/sync.cpp`、`lan/mac.cpp` 实现同一过载保持策略并输出 `overload_events/overload_frames/overload_ms/rejected/pace_cap`。`pace_test expect` 覆盖直接越界显式拒绝（accept120/reject480/peak119）、门控 900 样本无丢边沿/四边沿与重试单边沿。
+- `app/room.inc`：Pace 剩余容量 clamp `Clock::update`；满/保持/重放期间钉住 `clock19.last=now` 不累积墙钟；每绘制帧 `queue19.through(now)` 排空 UI 事件到无损 `pendingRoom` 转移日志（记录 down 变化或 pressed 边沿，上限 128，超限 `Room::abort("输入边沿积压超过128项上限")` 显式失败，不静默合并），恢复时按逻辑节拍重放。`room timing` 追加 `overload_events/overload_frames/overload_ms/pending_peak/pace_cap/rejected`。`saveRoom` 按完成键缓存合并 pouch payload，同完成重试不重复叠加奖励（`room commit ... retried=`）。
+- 128 上游边界（`input_boundary_test.cpp`）：`Commands` 128 环不排空时 129 项把 press/release/press 压成单 pressed 位；每绘制帧排空保留 2 边沿与最终 down。`Commands` 单帧内超过 128 事件仍属公共 runtime 行为，见 `logs/INTEGRATION.md`/`HANDOFF.md`。
+- 持续 100ms 广播延迟同输入（target900，`logs/r2-sync-slow.log`）：`peak_debt 1205→119`、`sample_age_p99_ms 19866→4618 max4663`、`overload_events=4 overload_frames=1114 overload_ms=18566 rejected=0`；`ticks=900 digest=c145ae29021fcfd3 swings=4x6` 不变。慢链路结束后（`r2-slow-recover.log`，前 300 Keys 100ms 延迟，target500）：摘要 `d39f125ca691d96d`、swings2×6、peak119、`drain_after_peak_ms≈1084`。
+- 3×同输入六独立进程基准（`r2_bench.py`，target241）：基线/新代码摘要均 `a7813c146d64a058`、swings 2×6。常态基线 slowest60 中位 1003882us/P99 中位20762us/peak0/CPU 4.49% 单核；新 slowest60 中位1006500us/P99中位20695us/peak0/CPU4.27%。180ms 突发基线 slowest60 中位1166235us/P99中位26112us/peak10/drain中位101.6ms/CPU4.79%；新 slowest60中位1166962us/P99中位21980us(单次抖动至30169)/peak10/drain中位113.3ms/CPU4.75%。详见 `logs/r2-base-*.log`/`r2-new-*.log`。
+- 对称 11ms 单程延迟逐席等待源（`logs/r2-waits.log`，宿主为共享机 load≈94，绝对数值受压；同负载对照基线→新）：host wake P99 60.7→43.8ms、guest wake P99 5.2–9.6→5.2–6.7ms、host write P99 1.84→0.66ms、guest wait P99 68–75→55–60ms、slowest60 1.125→1.044–1.050s、gaps 120–144→66–72；host逐席 arrival avg≈14.6–15.3ms/max53–61ms、sim P99≈0.5–1.7ms。瓶颈为往返延迟/流水线等待，并行写减少串行写阶段，不把绝对值换算手机。
+- 终局故障：`commit_loss_s2c`/`c2s`（单席 Commit 断链）均 5/6 cleared+1 closed、摘要 `220e5d10c25c2069`（最后消息原子性限制，未消除）；`duplicate_commit_retry` 6/6 cleared（重复 Commit 不重放不重复结算）；`duplicate_receipt_retry` 0/6 cleared（跨屏障重复被拒，无部分提交）；`reward_fault_test` 重复 `settleShare` 不叠加，裸 `merged` 重试会叠加而 `saveRoom` payload 缓存防重。
+- 本地 Mac 六席第四章基准（`LAN_TRACE=1`，`logs/r2-bench-*`）：2691 步/`220e5d10c25c2069`，五客45检查点一致；最终日志 slowest60_us=1069712、p99_tick=23968、display max=58634、sim max=4396、overload=0/rejected=0、逐席 arrival avg0.27–2.68ms/max36–90ms（较早同构建运行 slowest60=1008775/p99=20721/display max25444；本地桌面非隔离抖动范围）。Mac 环回不等同手机，未换算手机帧率。
+
+### 回归命令（均从 p27-net）
+```sh
+python3 -B evidence/check26.py
+cd lan
+clang++ -std=c++20 -O2 -Wall -Wextra -Werror -ffp-contract=off pace_test.cpp -o private/pace_test && ./private/pace_test expect
+clang++ -std=c++20 -O3 -Wall -Wextra -Werror -ffp-contract=off room.cpp sync.cpp ../base/stage.cpp ../topology/topology.cpp ../topology/floors.cpp ../actors/ambient.cpp ../boss/boss.cpp -o private/sync
+python3 -B sync.py quick && python3 -B sync.py slow
+clang++ -std=c++20 -O2 -Wall -Wextra -Werror -ffp-contract=off input_boundary_test.cpp ../base/stage.cpp ../topology/topology.cpp ../topology/floors.cpp ../actors/ambient.cpp ../boss/boss.cpp -o private/input_boundary_test && ./private/input_boundary_test
+STAGE="$PWD/../private/assets" clang++ -std=c++20 -O2 -Wall -Wextra -Werror -ffp-contract=off reward_fault_test.cpp ../base/stage.cpp ../topology/topology.cpp ../topology/floors.cpp ../actors/ambient.cpp ../boss/boss.cpp -o private/reward_fault_test && STAGE="$PWD/../private/assets" ./private/reward_fault_test
+python3 -B r2_bench.py r2-new private/sync normal 3 241
+python3 -B r2_bench.py r2-new private/sync burst 3 241
+python3 -B r2_waits.py
+bash mac.sh build
+python3 -B terminal.py commit_loss_s2c   # 以及 c2s/duplicate_commit_retry/duplicate_receipt_retry/receipt_loss_s2c
+cd ..
+bash lan/check.sh && bash lan/latency.sh && bash lan/team.sh && TEAM_MODE=dual bash lan/team.sh 3
+bash party/test.sh && bash party/all.sh && bash lan/full.sh 3 && python3 -B lan/check_store.py
+```
+R2 所有上述回归均通过，日志在 `logs/r2-*.log`。
+
+## P27 R3 断线一致性、结算恢复、Commands 与等待
+
+### P0 断线停步一致
+- 复现证据：`logs/r3-before-disconnect-split.log`（seat3 c2s Keys index100 断线，`SYNC_HZ=30,90,90,30,90,90`）：六席 `turns=97`，host/seat3 `tick=98`、其余四席 `tick=99`，与总工 `outputs/P27-R3/sync.log` 完全一致。根因：worker 失败立即把状态置 Closed，而 game thread 的 step 队列中可能仍有已确认的规范 batch；state 轮询与最后一步竞争导致子集少推进一 tick。
+- 修复（`lan/room.cpp`）：Playing 中传输失败进入延迟发布 `pendingFailure`，game thread 通过 `step` 排空所有已交付 canonical batch 到 `lastDelivered` 后再发布 Closed/Failed；已 finishing/非 Playing 直接发布；若 game thread 停止调用 step（如超时测试/后台暂停），`state()` 在最后 step 超过 1s 后补发失败避免挂起。排空不再发送新请求/结算请求。修复后 `logs/r3-after-disconnect-split.log` 与 `logs/r3-sync-quick.log`：默认、`disconnect_skew`(30/90/90/30/90/90)、`disconnect_skew2`(60/60/60/30/60/60)、`disconnect_backlog`(s2c 15ms 积压+index100 断线) 全部六席同 tick=99、turns=97、reason 一致，保留原断言。
+
+### 终局 Commit 单席断链的持久化恢复与幂等对账
+- `lan/settlement.hpp`：两阶段持久化结算日志 `SettlementRecord/Ledger`（session/stage/hard/ticks/digest/members/claimed/awards + state none/prepared/committed/applied/aborted），`prepare` 在 world cleared 时写入，`markSettlementCommitted` 仅在第三道 Commit 屏障成功后写入 committed；mac/Android 奖励落盘路径 `applySettlementReward` 只能把 committed→applied 一次，重复调用返回 false。`lan/settle_recover.cpp` 离线重连对账：prepared + 同完成 committed/applied 记录 → applied 一次；无 committed 且全部参与者日志在场 → 安全 aborted；冲突 → aborted/no reward；部分参与者缺失 → pending（不假设分区时可判定）。`Room::Config::ledger` 指定每席持久化文件（`mac.cpp` 支持 `LAN_LEDGER`，`room.cpp` 支持 `HOD_LEDGER` 及 Android 默认 `/data/user/0/dev.audrey.hod.native19/files/hod-settlement.ledger`）。
+- 实测（`logs/r3-terminal-commit-loss-s2c.log` 与 `c2s.log`）：断线瞬间仍 host/guest1..4 `cleared`、guest5 `closed` = **5/6**（不宣称网络分区时原子提交）；`ledger_recover instant loaded=6 prepared=1 applied=5` → `after_reconnect applied_now=1 already=5 pending=0 conflicts=0` → `recheck applied=6 new_applied=0 duplicate_applied=0`，摘要 `220e5d10c25c2069`。重复 Commit（`r3-terminal-duplicate-commit-retry.log`）6/6 cleared、applied=6、after_reconnect 0、recheck duplicate=0。Receipt 丢失（`r3-terminal-receipt-loss-s2c.log`）0/6 cleared，instant prepared=6 → after_reconnect aborted_now=6，applied=0。`reward_fault_test` 追加 `ledger_duplicate_blocked=1 ledger_reconcile_once=1`，与既有 `award_ok/duplicate_award_same_result/raw_merge_retry_duplicates` 并存。
+
+### Commands 输入队列（`app/runtime.hpp`，R3 授权范围）
+- 移除固定 128 环溢出合并：改用动态有序 transition vector；`push` 不再覆盖/合并。
+- `through(deadline)` 每次最多返回一个已到时的状态转移（保持 `held`，按序），不再把同一 deadline 内 press/release/再按合并成单个 pressed 位。`logs/r3-input-boundary.log`：200 条 overflow 队列全部保留、两次 Strike 边沿顺序正确；同一 deadline 的 press/release/press 得到三次 distinct through、2 个 Strike 边沿；未来时间戳不提前消费。`app/room.inc` 过载冻结/重放路径仍每帧排空并写 128 上限 `pendingRoom`（超限 `Room::abort`）；`saveRoom` 现在先 `lobby.applySettlementReward()` 并在日志记录 `settle=` 状态与重复/未提交拒绝，保留 R2 payload 缓存防重复合并。
+
+### 等待优化与物理下限
+- `lan/sync.cpp`/`lan/mac.cpp`/`app/room.inc` 单次绘制追帧上限 3→6，只在已有积压时消费更多 canonical samples；干净/突发/慢链路摘要与边沿不变。R3 3×基准（`logs/r3-new-burst.log`）：180ms 突发 `drain_after_peak_ms` 中位 113.3→83.6ms、`max_blocked_ms` 270→233ms；`peak_debt=10`、摘要 `a7813c146d64a058`、swings 2×6 不变。
+- `slowest60_us` 中位 1.163s（R2 1.166/1.167）无大幅改善是物理下限：60 个 60 Hz 间隔中 59 个正常间隔约 983ms + 1 个受 180ms 延迟注入后的间隔约 167ms ≈1.15s；delay=2 提供的传输提前量约 33ms。除非提高输入延迟（已验证 delay=4 会改变干净摘要 `a7813…→9954…`，破坏输入时序/路线）或预测远端输入，否则无法继续降低该窗口；本轮选择不破坏 60 Hz 与 2691/220e5 摘要，仅降低恢复/阻塞等待并如实报告下限。
+- Mac 六席第四章基准（`LAN_TRACE=1`，`logs/r3-bench-*`）：2691/`220e5d10c25c2069`。仅 Mac 环回，非手机测量。
+
+### 三轮六进程与回归
+- 三轮（`logs/r3-party-test-{1,2,3}.log` 3350步/复活/合体、`r3-party-all-{1,2,3}.log` 九合体、`r3-full-s3-{1,2,3}.log` 2304/b87455ab + 两席奖励、`r3-team-dual-s3-{1,2,3}.log` 2691/`220e5d10c25c2069`/dual45=163/六份奖励）全部通过；慢链路 3×（`r3-new-slow.log`）均 `digest=c145ae29021fcfd3 swings=4x6 peak=119 ticks=900`；常态/突发 3×（`r3-new-normal.log`/`r3-new-burst.log`）；断线 4 种确定性输入在 `r3-sync-quick.log` 全部同 tick；`r3-lan-check.log`、`r3-lan-latency.log`、`r3-lan-team-quick.log`、`r3-pace-unit.log`、`r3-input-boundary.log`、`r3-reward-fault.log`、`r3-check-store.log`、`r3-check26.log` 通过。

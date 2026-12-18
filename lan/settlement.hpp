@@ -1,0 +1,172 @@
+#pragma once
+// Persistent two-phase settlement journal with idempotent reconciliation.
+// A seat prepares a record before exchanging terminal barriers, commits only
+// after the Commit barrier succeeds, and applies its personal reward at most
+// once. After a disconnect at the Commit message a prepared record remains;
+// when peers reconnect with a matching committed record it is finalized by
+// reconciliation. Without such a peer record it stays pending/aborted: this is
+// not an atomic cross-device commit under a network partition.
+#include <array>
+#include <cstdint>
+#include <cstdlib>
+#include <fstream>
+#include <iterator>
+#include <span>
+#include <string>
+#include <string_view>
+namespace lan24 {
+struct SettlementRecord {
+    uint32_t session=0;
+    int stage=0,members=0;
+    bool hard=false;
+    uint32_t ticks=0;
+    uint64_t digest=0;
+    uint32_t claimed=0;
+    std::array<int,6> awards{-1,-1,-1,-1,-1,-1};
+    enum State:uint8_t {None,Prepared,Committed,Applied,Aborted};
+    State state=None;
+    static bool sameCompletion(const SettlementRecord& a,const SettlementRecord& b){
+        if(a.session!=b.session||a.stage!=b.stage||a.hard!=b.hard||a.ticks!=b.ticks||
+           a.digest!=b.digest||a.claimed!=b.claimed||a.members!=b.members)return false;
+        for(int i=0;i<6;++i)if(a.awards[i]!=b.awards[i])return false;
+        return true;
+    }
+};
+inline const char* settlementStateName(uint8_t state){
+    static const char* names[]={"none","prepared","committed","applied","aborted"};
+    return state>4?"?":names[state];
+}
+inline std::string encodeSettlement(const SettlementRecord& r){
+    std::string s="HOD_SETTLE 1\nsession="+std::to_string(r.session)+"\nstage="+std::to_string(r.stage)+
+        "\nhard="+std::to_string(int(r.hard))+"\nticks="+std::to_string(r.ticks)+
+        "\ndigest="+std::to_string(r.digest)+"\nmembers="+std::to_string(r.members)+
+        "\nclaimed="+std::to_string(r.claimed)+"\nstate=";
+    s+=settlementStateName(uint8_t(r.state));s+="\nawards=";
+    for(int i=0;i<6;++i){if(i)s+=",";s+=std::to_string(r.awards[i]);}
+    s+="\n";
+    return s;
+}
+inline bool decodeSettlement(std::string_view text,SettlementRecord& r){
+    SettlementRecord out;
+    bool hasHeader=false,hasSession=false,hasStage=false,hasHard=false,hasTicks=false,hasDigest=false,hasMembers=false,hasClaimed=false,hasState=false,hasAwards=false;
+    size_t pos=0;
+    while(pos<text.size()){
+        size_t end=text.find('\n',pos);
+        std::string_view line=text.substr(pos,end==std::string_view::npos?std::string_view::npos:end-pos);
+        pos=end==std::string_view::npos?text.size():end+1;
+        if(line.empty())continue;
+        if(line=="HOD_SETTLE 1"){hasHeader=true;continue;}
+        size_t eq=line.find('=');
+        if(eq==std::string_view::npos)return false;
+        auto key=line.substr(0,eq),val=line.substr(eq+1);
+        auto num=[&](uint64_t& v)->bool{
+            if(val.empty())return false;uint64_t n=0;
+            for(char c:val){if(c<'0'||c>'9')return false;n=n*10+uint64_t(c-'0');}
+            v=n;return true;
+        };
+        uint64_t n=0;
+        if(key=="session"){if(!num(n)||n>0xffffffffu)return false;out.session=uint32_t(n);hasSession=true;}
+        else if(key=="stage"){if(!num(n)||n>10)return false;out.stage=int(n);hasStage=true;}
+        else if(key=="hard"){if(!num(n)||n>1)return false;out.hard=n!=0;hasHard=true;}
+        else if(key=="ticks"){if(!num(n))return false;out.ticks=uint32_t(n);hasTicks=true;}
+        else if(key=="digest"){if(!num(n))return false;out.digest=n;hasDigest=true;}
+        else if(key=="members"){if(!num(n)||n<2||n>6)return false;out.members=int(n);hasMembers=true;}
+        else if(key=="claimed"){if(!num(n)||n>63)return false;out.claimed=uint32_t(n);hasClaimed=true;}
+        else if(key=="state"){
+            if(val=="none")out.state=SettlementRecord::None;
+            else if(val=="prepared")out.state=SettlementRecord::Prepared;
+            else if(val=="committed")out.state=SettlementRecord::Committed;
+            else if(val=="applied")out.state=SettlementRecord::Applied;
+            else if(val=="aborted")out.state=SettlementRecord::Aborted;
+            else return false;
+            hasState=true;
+        }else if(key=="awards"){
+            size_t p=0;int i=0;
+            while(i<6){
+                size_t comma=val.find(',',p);
+                auto part=val.substr(p,comma==std::string_view::npos?std::string_view::npos:comma-p);
+                char* e=nullptr;std::string tmp(part);long v=std::strtol(tmp.c_str(),&e,10);
+                if(!*tmp.c_str()||*e||v<-1||v>0x7fffffff)return false;
+                out.awards[i++]=int(v);
+                if(comma==std::string_view::npos)break;
+                p=comma+1;
+            }
+            if(i!=6)return false;
+            hasAwards=true;
+        }
+    }
+    if(!(hasHeader&&hasSession&&hasStage&&hasHard&&hasTicks&&hasDigest&&hasMembers&&hasClaimed&&hasState&&hasAwards))return false;
+    r=out;return true;
+}
+inline bool readSettlementFile(const std::string& path,SettlementRecord& out){
+    std::ifstream f(path);if(!f)return false;
+    std::string text((std::istreambuf_iterator<char>(f)),std::istreambuf_iterator<char>());
+    return decodeSettlement(text,out);
+}
+inline bool writeSettlementFile(const std::string& path,const SettlementRecord& r){
+    if(path.empty())return false;
+    auto tmp=path+".tmp";
+    std::ofstream f(tmp,std::ios::trunc|std::ios::binary);
+    if(!f)return false;
+    auto text=encodeSettlement(r);f.write(text.data(),std::streamsize(text.size()));f.flush();
+    if(!f)return false;f.close();
+    return std::rename(tmp.c_str(),path.c_str())==0;
+}
+struct SettlementLedger {
+    std::string path;
+    SettlementRecord rec;
+    bool load(){return !path.empty()&&readSettlementFile(path,rec);}
+    bool save()const{return writeSettlementFile(path,rec);}
+    bool prepare(const SettlementRecord& fresh){
+        rec=fresh;rec.state=SettlementRecord::Prepared;
+        return save();
+    }
+    bool commit(){
+        if(rec.state!=SettlementRecord::Prepared&&rec.state!=SettlementRecord::Applied&&rec.state!=SettlementRecord::Committed)
+            return false;
+        if(rec.state==SettlementRecord::Prepared){rec.state=SettlementRecord::Committed;return save();}
+        return true;
+    }
+    bool applyOnce(){
+        if(rec.state!=SettlementRecord::Committed)return false;
+        rec.state=SettlementRecord::Applied;return save();
+    }
+};
+// Reconcile a local journal against peer journals after reconnect.
+// Returns: 0 pending (no decision), 1 applied now, 2 already applied/no-op,
+// 3 conflict (aborted, no reward). Peer records are any persisted states.
+inline int reconcileSettlement(SettlementLedger& local,std::span<const SettlementRecord> peers,bool& conflict,bool allPeers=false){
+    conflict=false;
+    if(local.rec.state==SettlementRecord::None)return 0;
+    bool matchCommitted=false,matchConflict=false;
+    for(const auto& p:peers){
+        if(p.session!=local.rec.session)continue;
+        if(SettlementRecord::sameCompletion(local.rec,p)){
+            if(p.state==SettlementRecord::Committed||p.state==SettlementRecord::Applied)matchCommitted=true;
+        }else if(p.state==SettlementRecord::Committed||p.state==SettlementRecord::Applied){
+            matchConflict=true;
+        }
+    }
+    if(local.rec.state==SettlementRecord::Applied)return 2;
+    if(local.rec.state==SettlementRecord::Committed){
+        return local.applyOnce()?1:2;
+    }
+    if(local.rec.state==SettlementRecord::Prepared){
+        if(matchConflict){local.rec.state=SettlementRecord::Aborted;local.save();conflict=true;return 3;}
+        if(matchCommitted){
+            local.rec.state=SettlementRecord::Applied;
+            if(!local.save())return 0;
+            return 1;
+        }
+        if(allPeers){
+            // Every participant journal is present and none committed: safe to
+            // abort. Without all peers we cannot distinguish a partition from
+            // an aborted coordinator, so remain pending.
+            local.rec.state=SettlementRecord::Aborted;local.save();
+            return 4;
+        }
+        return 0; // still pending during partition/disconnect instant
+    }
+    return 0;
+}
+}

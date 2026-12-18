@@ -1,8 +1,11 @@
 // Desktop interop client. No relay, no saved credentials or loot.
 #include "pace.hpp"
+#include "settlement.hpp"
 #include "../campaign/scene.hpp"
+#include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <csignal>
 #include <cstdlib>
 #include <iostream>
@@ -10,11 +13,22 @@
 #include <termios.h>
 #include <thread>
 #include <unistd.h>
+#include <vector>
 
 using namespace lan24;
 using namespace std::chrono_literals;
 namespace {
 using Clock=std::chrono::steady_clock;
+uint32_t pct(std::vector<uint32_t> v,double p){
+    if(v.empty())return 0;
+    std::sort(v.begin(),v.end());
+    size_t n=size_t(std::ceil(p*v.size()));
+    return v[n?std::min(n-1,v.size()-1):0];
+}
+uint32_t usOf(Clock::time_point a,Clock::time_point b){
+    auto d=std::chrono::duration_cast<std::chrono::microseconds>(b-a).count();
+    return d<0?0u:d>0xffffffffll?0xffffffffu:uint32_t(d);
+}
 volatile std::sig_atomic_t quit=0;
 void interrupt(int){quit=1;}
 const char* name(State s){
@@ -119,6 +133,9 @@ int main(int argc,char** argv)try{
     config.code=argv[3];
     config.stage=chapter-1;
     config.players=players;
+    config.trace=std::getenv("LAN_TRACE")!=nullptr;
+    if(const char* ledger=std::getenv("LAN_LEDGER"))config.ledger=ledger;
+    if(const char* port=std::getenv("LAN_PORT"))config.port=uint16_t(number(port,1024,65535));
     if(!config.gear.reset(hero))return 2;
     if(!tape.empty()&&!custom&&config.stage){
         auto g=journey::standard(config.stage);
@@ -134,6 +151,51 @@ int main(int argc,char** argv)try{
     State previous=State::Idle;
     unsigned sample=0;Pace pace;int issued=0,firstDebt=0;
     int occupied=-1,seat=-1;
+    bool timed=false;Clock::time_point beginClock{},lastLoop{},lastTick{};
+    std::deque<Clock::time_point> sampledTimes;
+    std::vector<uint32_t> tickGaps,displayGaps,sampleAges;
+    std::vector<Clock::time_point> tickTimes;
+    uint64_t overloadUs=0;uint32_t overloadEvents=0,overloadFrames=0;Clock::time_point overloadStart{};
+    bool overloadActive=false;
+    auto reportPerf=[&]{
+        if(!room.game()||!timed)return;
+        uint64_t slowest60=0;
+        for(size_t i=60;i<tickTimes.size();++i)slowest60=std::max(slowest60,uint64_t(usOf(tickTimes[i-60],tickTimes[i])));
+        auto m=room.timing();
+        std::cout<<"perf slowest60_us="<<slowest60
+                 <<" p99_tick_us="<<pct(tickGaps,0.99)
+                 <<" max_tick_us="<<(tickGaps.empty()?0:*std::max_element(tickGaps.begin(),tickGaps.end()))
+                 <<" sample_age_p99_ms="<<(pct(sampleAges,0.99)/1000)
+                 <<" max_sample_age_ms="<<(sampleAges.empty()?0:*std::max_element(sampleAges.begin(),sampleAges.end())/1000)
+                 <<" display_frames="<<displayGaps.size()
+                 <<" p99_display_us="<<pct(displayGaps,0.99)
+                 <<" max_display_us="<<(displayGaps.empty()?0:*std::max_element(displayGaps.begin(),displayGaps.end()))
+                 <<" wake_us="<<m.wakeUs<<" wake_max="<<m.slowestWake
+                 <<" write_us="<<m.writeUs<<" write_max="<<m.slowestWrite
+                 <<" read_us="<<m.readUs<<" read_max="<<m.slowestRead
+                 <<" overload_events="<<overloadEvents<<" overload_frames="<<overloadFrames
+                 <<" overload_ms="<<((overloadUs+(overloadActive?uint64_t(usOf(overloadStart,Clock::now())):0))/1000)
+                 <<" rejected="<<pace.rejected<<" pace_cap="<<Pace::capacity<<std::endl;
+        for(int i=1;i<6;++i){
+            const auto& st=m.seats[i];
+            if(st.turns)std::cout<<"perf seat="<<i<<" turns="<<st.turns<<" arrive_avg_us="<<st.arriveUs/st.turns
+                                  <<" arrive_max_us="<<st.slowestArrive<<" read_max_us="<<st.slowestRead<<std::endl;
+        }
+        std::vector<uint32_t> wake,write,rd,wait,sim;
+        int local=room.slot();
+        for(auto& row:m.trace){
+            if(row.seat!=local)continue;
+            if(row.stage==TraceWake)wake.push_back(row.us);
+            else if(row.stage==TraceWrite)write.push_back(row.us);
+            else if(row.stage==TraceRead)rd.push_back(row.us);
+            else if(row.stage==TraceWait)wait.push_back(row.us);
+            else if(row.stage==TraceSim)sim.push_back(row.us);
+        }
+        std::cout<<"perf seat="<<local<<" wake_p99="<<pct(wake,0.99)
+                 <<" write_p99="<<pct(write,0.99)<<" read_p99="<<pct(rd,0.99)
+                 <<" wait_p99="<<pct(wait,0.99)<<" sim_p99="<<pct(sim,0.99)
+                 <<" sim_max="<<(sim.empty()?0:*std::max_element(sim.begin(),sim.end()))<<std::endl;
+    };
     while(!quit&&(!seconds||Clock::now()<start+std::chrono::seconds(seconds))){
         auto state=room.state();
         if(room.connected()!=occupied||room.slot()!=seat){
@@ -144,25 +206,47 @@ int main(int argc,char** argv)try{
             std::cout<<"state="<<name(state)<<" "<<room.reason()<<std::endl;
             previous=state;
         }
-        auto input=keyboard.sample();
         if(state==State::Playing){
-            if(exercise){
-                unsigned t=(sample++ + 17u*room.slot())%300;
-                unsigned buttons=t==20?native19::Strike:t==80?native19::Jump:t==140?native19::Skill:0;
-                unsigned move=t>=170&&t<188?128:t>=210&&t<228?64:0;
-                input=native19::unpack(input.down|buttons|move,input.pressed|buttons);
-            }
-            if(!tape.empty()){
-                int t=issued++;
-                unsigned mask=t<int(tape.size())?tape[t]:0u;
-                unsigned prev=t&&t<=int(tape.size())?tape[t-1]:0u;
-                input=native19::unpack(mask,mask&~prev);
-            }
-            pace.push(input);
-            if(room.game()->world.ticks<60)firstDebt=pace.peak;
-            for(int burst=0;burst<3&&pace.advance(room);++burst){
+            auto loopNow=Clock::now();
+            if(!timed){timed=true;beginClock=loopNow;lastLoop=loopNow;next=loopNow;}
+            else if(loopNow>lastLoop){displayGaps.push_back(usOf(lastLoop,loopNow));lastLoop=loopNow;}
+            // Bounded backpressure: when Pace reaches capacity, stop generating
+            // samples until the backlog drains completely; edges/ticks stay in
+            // the input source and are not dropped.
+            if(pace.full()&&!overloadActive){overloadActive=true;++overloadEvents;overloadStart=loopNow;}
+            if(overloadActive&&pace.samples.empty()){overloadUs+=usOf(overloadStart,loopNow);overloadActive=false;}
+            if(!pace.full()&&!overloadActive){
+                auto input=keyboard.sample();
+                if(exercise){
+                    unsigned t=(sample++ + 17u*room.slot())%300;
+                    unsigned buttons=t==20?native19::Strike:t==80?native19::Jump:t==140?native19::Skill:0;
+                    unsigned move=t>=170&&t<188?128:t>=210&&t<228?64:0;
+                    input=native19::unpack(input.down|buttons|move,input.pressed|buttons);
+                }
+                if(!tape.empty()){
+                    int t=issued++;
+                    unsigned mask=t<int(tape.size())?tape[t]:0u;
+                    unsigned prev=t&&t<=int(tape.size())?tape[t-1]:0u;
+                    input=native19::unpack(mask,mask&~prev);
+                }
+                if(!pace.push(input))throw std::runtime_error("pace rejected");
+                sampledTimes.push_back(Clock::now());
+                if(room.game()->world.ticks<60)firstDebt=pace.peak;
+            }else ++overloadFrames;
+            for(int burst=0;burst<6&&!pace.samples.empty();++burst){
+                auto before=pace.samples.size();
+                if(!pace.advance(room))break;
+                auto nowTick=Clock::now();
+                if(before!=pace.samples.size()){
+                    sampleAges.push_back(usOf(sampledTimes.front(),nowTick));
+                    sampledTimes.pop_front();
+                }
+                if(lastTick!=Clock::time_point{})tickGaps.push_back(usOf(lastTick,nowTick));
+                lastTick=nowTick;tickTimes.push_back(nowTick);
                 if(room.game()->world.ticks%60==0)report(room);
             }
+            auto endLoop=Clock::now();
+            if(overloadActive&&pace.samples.empty()){overloadUs+=usOf(overloadStart,endLoop);overloadActive=false;}
         }else if(state==State::Loading){
             if(!tape.empty()&&(room.stage()!=config.stage||room.hard()))return 2;
             std::cout<<"chapter="<<room.stage()+1<<" hard="<<room.hard()<<std::endl;
@@ -171,8 +255,17 @@ int main(int argc,char** argv)try{
             auto hit=ch1::asset((key+"_hit.hit2").c_str());
             room.load(set,hit);
         }else if(state==State::Failed||state==State::Closed||state==State::Cleared||state==State::Defeated){
+            if(state==State::Cleared)room.applySettlementReward();
             if(room.game()){
                 report(room);
+                reportPerf();
+                SettlementRecord sr;
+                if(room.settlement(sr))
+                    std::cout<<"ledger state="<<settlementStateName(uint8_t(sr.state))
+                             <<" session="<<sr.session<<" stage="<<sr.stage+1
+                             <<" ticks="<<sr.ticks<<" digest="<<std::hex<<sr.digest<<std::dec
+                             <<" claimed="<<sr.claimed<<" awards=";
+                if(room.settlement(sr)){for(int i=0;i<sr.members;++i)std::cout<<(i?",":"")<<sr.awards[i];std::cout<<std::endl;}
                 auto m=room.timing();
                 std::cout<<"timing ticks="<<m.updates<<" turns="<<m.turns<<" gaps="<<m.starved
                          <<" empty_us="<<m.emptyUs<<" max_gap_us="<<m.longestGap<<" sim_us="<<m.physicsUs

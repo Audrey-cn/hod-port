@@ -21,6 +21,7 @@
 #include "../topology/floors.hpp"
 #include <algorithm>
 #include <array>
+#include <vector>
 #include <cmath>
 #include <optional>
 #include <mutex>
@@ -37,33 +38,38 @@ inline Input unpack(unsigned mask,unsigned edge) {
 // one presentation frame must not give an earlier tick a later button press.
 class Commands {
     struct Sample {int64_t time;unsigned down,edge;};
-    std::array<Sample,128> entries{};
-    unsigned begin=0,count=0,held=0;
+    // Dynamic transition log: no fixed ring or silent overflow merge. Each
+    // through() call returns at most one queued transition in timestamp order,
+    // so press, release and press-again remain distinct ticks even when their
+    // timestamps both precede one deadline.
+    std::vector<Sample> entries;
+    size_t begin=0;
+    unsigned held=0;
     std::mutex mutex;
 public:
     void clear(){
-        std::lock_guard lock(mutex);begin=count=held=0;
+        std::lock_guard lock(mutex);entries.clear();begin=0;held=0;
     }
     void push(int64_t time,unsigned down,unsigned edge){
         std::lock_guard lock(mutex);
-        if(count==entries.size()){
-            // On overflow merge into the newest sample, never drop a release.
-            auto& e=entries[(begin+count-1)%entries.size()];
-            e={time,down,e.edge|edge};return;
-        }
-        entries[(begin+count++)%entries.size()]={time,down,edge};
+        entries.push_back({time,down,edge});
     }
     Input through(int64_t deadline){
         std::lock_guard lock(mutex);
-        unsigned pressed=0;
-        while(count && entries[begin].time<=deadline){
-            auto s=entries[begin];held=s.down;pressed|=s.edge;
-            begin=(begin+1)%entries.size();--count;
+        if(begin<entries.size()&&entries[begin].time<=deadline){
+            auto s=entries[begin++];
+            held=s.down;
+            if(begin==entries.size()){entries.clear();begin=0;}
+            else if(begin>64&&begin*2>=entries.size()){
+                entries.erase(entries.begin(),entries.begin()+static_cast<long>(begin));
+                begin=0;
+            }
+            return unpack(held,s.edge);
         }
-        return unpack(held,pressed);
+        return unpack(held,0);
     }
     bool queued(){
-        std::lock_guard lock(mutex);return count!=0;
+        std::lock_guard lock(mutex);return begin<entries.size();
     }
 };
 struct Clock {
