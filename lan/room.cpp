@@ -472,11 +472,27 @@ struct Room::Impl {
     bool startRecover(){
         check(!cfg.ledger.empty(),"缺少结算日志");
         ledger={};ledger.path=cfg.ledger;
-        check(ledger.load(),"无法读取结算日志");
-        settlement=ledger.rec;
+        check(ledger.loadAll()&&!ledger.history.empty(),"无法读取结算日志");
+        // Pick the newest unresolved completion first so an unclaimed older
+        // game can still be recovered after a later game has been played;
+        // otherwise the newest applied completion is the idempotent target.
+        int pick=-1;
+        const auto& journal=ledger.history;
+        for(int i=int(journal.size());i>0;--i){
+            auto st=journal[size_t(i-1)].state;
+            if(st==SettlementRecord::Prepared||st==SettlementRecord::Committed){pick=i-1;break;}
+        }
+        if(pick<0)for(int i=int(journal.size());i>0;--i){
+            if(journal[size_t(i-1)].state==SettlementRecord::Applied){pick=i-1;break;}
+        }
+        if(pick<0)pick=int(journal.size())-1;
+        settlement=journal[size_t(pick)];
+        ledger.rec=settlement;
         check(settlement.state==SettlementRecord::Prepared||settlement.state==SettlementRecord::Committed||
               settlement.state==SettlementRecord::Applied,"结算日志状态无效");
         check(settlement.session&&settlement.members>=2&&settlement.members<=maxPlayers,"结算日志无效");
+        check(!settlement.earned.empty()&&settlement.earned.rfind("P21/",0)==0,
+              "结算日志缺少未确认结果（旧版日志）");
         if(cfg.host)check(settlement.seat==0,"结算日志房主身份不符");
         else{
             check(settlement.seat>=1&&settlement.seat<settlement.members,"结算日志席位无效");
@@ -845,6 +861,15 @@ struct Room::Impl {
         }
         auto totalDeadline=Clock::now()+std::chrono::milliseconds(cfg.recoverWindowMs);
         Clock::time_point allAt{};
+        // Count unique seats per completion while serving any persisted
+        // completion in this seat's journal (so a later game does not hide an
+        // older unclaimed completion's commit proof).
+        struct SeenEntry {SettlementRecord key; std::array<uint8_t,maxPlayers> seats{};};
+        std::vector<SeenEntry> seen;
+        {
+            SeenEntry entry;entry.key=settlement;entry.seats[0]=1;
+            seen.push_back(entry);
+        }
         for(;;){
             {
                 std::lock_guard lock(mutex);
@@ -885,37 +910,65 @@ struct Room::Impl {
                 check(packet.kind==Resume,"重连请求无效");
                 SettlementRecord peerRec{};
                 if(!decodeRecovery(packet,cfg.code,peerRec,reject))throw Failure{reject};
-                SettlementRecord own{};
+                SettlementRecord matched{};
+                bool found=false,sameSession=false;
                 {
                     std::lock_guard lock(mutex);
-                    own=settlement;
+                    for(const auto& r:ledger.history){
+                        if(r.session!=peerRec.session)continue;
+                        sameSession=true;
+                        if(SettlementRecord::sameCompletion(r,peerRec)){matched=r;found=true;break;}
+                    }
                 }
-                if(peerRec.session!=own.session){reject="错局拒绝：房间会话不一致";throw Failure{reject};}
-                if(!SettlementRecord::sameCompletion(own,peerRec)){reject="错局拒绝：结算结果不一致";throw Failure{reject};}
-                if(peerRec.seat<1||peerRec.seat>=own.members){reject="重连席位无效";throw Failure{reject};}
-                if(own.state!=SettlementRecord::Prepared&&own.state!=SettlementRecord::Committed&&
-                   own.state!=SettlementRecord::Applied){reject="本机结算日志状态无效";throw Failure{reject};}
+                if(!found){
+                    reject=sameSession?"错局拒绝：结算结果不一致":"错局拒绝：房间会话不一致";
+                    throw Failure{reject};
+                }
+                if(matched.seat!=0){reject="重连记录身份不符";throw Failure{reject};}
+                if(peerRec.seat<1||peerRec.seat>=matched.members){reject="重连席位无效";throw Failure{reject};}
+                if(matched.state!=SettlementRecord::Prepared&&matched.state!=SettlementRecord::Committed&&
+                   matched.state!=SettlementRecord::Applied){reject="本机结算日志状态无效";throw Failure{reject};}
                 if(peerRec.state!=SettlementRecord::Prepared&&peerRec.state!=SettlementRecord::Committed&&
                    peerRec.state!=SettlementRecord::Applied){reject="对方结算状态无效";throw Failure{reject};}
                 bool adopt=false;
-                if(own.state==SettlementRecord::Prepared){
+                if(matched.state==SettlementRecord::Prepared){
                     if(peerRec.state==SettlementRecord::Prepared){reject="尚未确认提交";throw Failure{reject};}
                     adopt=true;
                 }
                 {
                     std::lock_guard lock(mutex);
+                    ledger.path=cfg.ledger;
                     if(adopt){
-                        settlement.state=SettlementRecord::Committed;
-                        ledger.path=cfg.ledger;ledger.rec=settlement;
+                        SettlementRecord updated=matched;updated.state=SettlementRecord::Committed;
+                        ledger.rec=updated;
                         if(!ledger.save()){
-                            settlement.state=SettlementRecord::Prepared;
+                            ledger.rec=settlement;
                             reject="无法写入结算日志";throw Failure{reject};
                         }
+                        matched=updated;
+                        ledger.loadAll();
+                        if(SettlementRecord::sameCompletion(settlement,matched))settlement=matched;
+                        ledger.rec=settlement;
+                    }else{
+                        ledger.rec=settlement;
                     }
-                    if(!seatSeen[peerRec.seat]){
-                        seatSeen[peerRec.seat]=1;++recoveredCount;
+                    int idx=-1;
+                    for(size_t i=0;i<seen.size();++i)
+                        if(SettlementRecord::sameCompletion(seen[i].key,matched)){idx=int(i);break;}
+                    if(idx<0){
+                        SeenEntry entry;entry.key=matched;seen.push_back(entry);
+                        idx=int(seen.size())-1;
+                    }
+                    auto& seats=seen[size_t(idx)].seats;
+                    if(!seats[peerRec.seat]){
+                        seats[peerRec.seat]=1;
+                        if(SettlementRecord::sameCompletion(seen[size_t(idx)].key,settlement)){
+                            int count=0;
+                            for(int i=0;i<maxPlayers;++i)count+=seats[i];
+                            recoveredCount=count;
+                        }
                     }else ++duplicateCount;
-                    proof=settlement;
+                    proof=matched;
                 }
                 Bytes reply=encodeRecovery(proof,cfg.code);
                 link.write(ResumeAccept,reply,std::min(totalDeadline,Clock::now()+4s));

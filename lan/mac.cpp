@@ -98,9 +98,11 @@ void report(Room& room){
     std::cout<<std::endl;
 }
 
-// R4 desktop real per-seat storage. LAN_STORE points at this process's own
-// private directory; clients never read another seat's files. The applied
-// completion key in clear makes crash-retry inventory merge idempotent.
+// R4/R5 desktop real per-seat storage. LAN_STORE points at this process's
+// own private directory; clients never read another seat's files. The clear
+// file keeps an append history of applied completion keys (so a later game
+// never hides an earlier applied completion), and a pending intent makes the
+// pouch/clear update crash-idempotent between inventory write and clear append.
 std::string storeDir;
 bool readText(const std::string& path,std::string& out){
     std::ifstream f(path,std::ios::binary);if(!f)return false;
@@ -117,33 +119,134 @@ bool writeText(const std::string& path,const std::string& text){
     }
     return std::rename(tmp.c_str(),path.c_str())==0;
 }
+uint64_t hashText(const std::string& text){
+    uint64_t hash=0xcbf29ce484222325ULL;
+    for(unsigned char c:text){hash^=c;hash*=0x100000001b3ULL;}
+    return hash;
+}
 std::string clearRecord(const SettlementRecord& r){
     return "session="+std::to_string(r.session)+"\ndigest="+std::to_string(r.digest)+
            "\nticks="+std::to_string(r.ticks)+"\nstage="+std::to_string(r.stage)+
            "\nmembers="+std::to_string(r.members)+"\n";
 }
+struct ClearBlock {
+    uint32_t session=0;uint64_t digest=0;uint32_t ticks=0;int stage=-1,members=0;
+};
+bool parseClearBlocks(const std::string& text,std::vector<ClearBlock>& out){
+    out.clear();
+    ClearBlock cur;bool has=false;
+    size_t pos=0;
+    while(pos<=text.size()){
+        size_t end=text.find('\n',pos);
+        std::string line=text.substr(pos,end==std::string::npos?std::string::npos:end-pos);
+        pos=end==std::string::npos?text.size()+1:end+1;
+        if(line.empty()){
+            if(has){out.push_back(cur);cur=ClearBlock{};has=false;}
+            continue;
+        }
+        auto eq=line.find('=');if(eq==std::string::npos)continue;
+        auto key=line.substr(0,eq),val=line.substr(eq+1);
+        if(key=="session"&&has){out.push_back(cur);cur=ClearBlock{};has=false;}
+        try{
+            if(key=="session"){cur.session=uint32_t(std::stoul(val));has=true;}
+            else if(key=="digest"){cur.digest=std::stoull(val);has=true;}
+            else if(key=="ticks"){cur.ticks=uint32_t(std::stoul(val));has=true;}
+            else if(key=="stage"){cur.stage=std::stoi(val);has=true;}
+            else if(key=="members"){cur.members=std::stoi(val);has=true;}
+        }catch(...){return false;}
+    }
+    return true;
+}
+bool blockMatches(const ClearBlock& b,const SettlementRecord& r){
+    return b.session==r.session&&b.digest==r.digest&&b.ticks==r.ticks&&
+           b.stage==r.stage&&b.members==r.members;
+}
 bool clearMatches(const SettlementRecord& r,SettlementRecord* parsed=nullptr){
     if(storeDir.empty())return false;
     std::string text;
     if(!readText(storeDir+"/clear",text))return false;
-    SettlementRecord tmp=r;tmp.state=lan24::SettlementRecord::Applied;
-    // Parse just the identity lines written by clearRecord.
+    std::vector<ClearBlock> blocks;
+    if(!parseClearBlocks(text,blocks))return false;
+    for(const auto& b:blocks){
+        if(!blockMatches(b,r))continue;
+        if(parsed){
+            SettlementRecord tmp=r;tmp.state=lan24::SettlementRecord::Applied;
+            tmp.session=b.session;tmp.digest=b.digest;tmp.ticks=b.ticks;
+            tmp.stage=b.stage;tmp.members=b.members;
+            *parsed=tmp;
+        }
+        return true;
+    }
+    return false;
+}
+bool appendClear(const SettlementRecord& r){
+    std::string text;
+    if(!readText(storeDir+"/clear",text))text.clear();
+    std::vector<ClearBlock> blocks;
+    if(!parseClearBlocks(text,blocks))return false;
+    for(const auto& b:blocks)if(blockMatches(b,r))return true;
+    auto block=clearRecord(r);
+    if(!text.empty()){
+        if(text.back()!='\n')text+='\n';
+        text+='\n';
+    }
+    text+=block;
+    return writeText(storeDir+"/clear",text);
+}
+struct PendingApply {
     uint32_t session=0;uint64_t digest=0;uint32_t ticks=0;int stage=-1,members=0;
-    std::istringstream in(text);std::string line;
-    while(std::getline(in,line)){
+    uint64_t beforeHash=0,afterHash=0;
+    std::string payload;
+};
+std::string encodePending(const PendingApply& p){
+    return "HOD_PENDING 1\nsession="+std::to_string(p.session)+
+           "\ndigest="+std::to_string(p.digest)+"\nticks="+std::to_string(p.ticks)+
+           "\nstage="+std::to_string(p.stage)+"\nmembers="+std::to_string(p.members)+
+           "\nbefore="+std::to_string(p.beforeHash)+"\nafter="+std::to_string(p.afterHash)+
+           "\npayload="+p.payload+"\n";
+}
+bool parsePending(const std::string& text,PendingApply& p){
+    if(text.rfind("HOD_PENDING 1\n",0)!=0)return false;
+    bool ok=false;
+    size_t pos=0;
+    while(pos<text.size()){
+        size_t end=text.find('\n',pos);
+        std::string line=text.substr(pos,end==std::string::npos?std::string::npos:end-pos);
+        pos=end==std::string::npos?text.size():end+1;
         auto eq=line.find('=');if(eq==std::string::npos)continue;
         auto key=line.substr(0,eq),val=line.substr(eq+1);
         try{
-            if(key=="session")session=uint32_t(std::stoul(val));
-            else if(key=="digest")digest=std::stoull(val);
-            else if(key=="ticks")ticks=uint32_t(std::stoul(val));
-            else if(key=="stage")stage=std::stoi(val);
-            else if(key=="members")members=std::stoi(val);
+            if(key=="session")p.session=uint32_t(std::stoul(val));
+            else if(key=="digest")p.digest=std::stoull(val);
+            else if(key=="ticks")p.ticks=uint32_t(std::stoul(val));
+            else if(key=="stage")p.stage=std::stoi(val);
+            else if(key=="members")p.members=std::stoi(val);
+            else if(key=="before")p.beforeHash=std::stoull(val);
+            else if(key=="after")p.afterHash=std::stoull(val);
+            else if(key=="payload"){p.payload=val;ok=true;}
         }catch(...){return false;}
     }
-    tmp.session=session;tmp.digest=digest;tmp.ticks=ticks;tmp.stage=stage;tmp.members=members;
-    if(parsed)*parsed=tmp;
-    return session==r.session&&digest==r.digest&&ticks==r.ticks&&stage==r.stage&&members==r.members;
+    return ok&&!p.payload.empty();
+}
+bool finishPendingApply(){
+    const std::string pendingPath=storeDir+"/pending";
+    std::string text;
+    if(!readText(pendingPath,text))return true;
+    PendingApply p;
+    if(!parsePending(text,p))return false;
+    std::string pouch="P21/";
+    readText(storeDir+"/pouch",pouch);
+    auto current=hashText(pouch);
+    SettlementRecord key;key.session=p.session;key.digest=p.digest;key.ticks=p.ticks;
+    key.stage=p.stage;key.members=p.members;
+    if(current==p.afterHash){
+        if(!appendClear(key))return false;
+    }else if(current==p.beforeHash){
+        if(!writeText(storeDir+"/pouch",p.payload))return false;
+        if(!appendClear(key))return false;
+    }else return false;
+    std::remove(pendingPath.c_str());
+    return true;
 }
 bool applyLocalReward(Room& room){
     SettlementRecord rec;
@@ -154,6 +257,7 @@ bool applyLocalReward(Room& room){
     std::error_code ec;
     std::filesystem::create_directories(storeDir,ec);
     if(ec)return false;
+    if(!finishPendingApply())return false;
     bool already=clearMatches(rec);
     if(!already){
         std::string raw="P21/";
@@ -162,8 +266,15 @@ bool applyLocalReward(Room& room){
         if(!stored.decode(raw))return false;
         if(!earned.decode(rec.earned))return false;
         auto encoded=lan24::merged(stored,earned).encode();
+        PendingApply p;
+        p.session=rec.session;p.digest=rec.digest;p.ticks=rec.ticks;
+        p.stage=rec.stage;p.members=rec.members;
+        p.beforeHash=hashText(raw);p.afterHash=hashText(encoded);p.payload=encoded;
+        const std::string pendingPath=storeDir+"/pending";
+        if(!writeText(pendingPath,encodePending(p)))return false;
         if(!writeText(storeDir+"/pouch",encoded))return false;
-        if(!writeText(storeDir+"/clear",clearRecord(rec)))return false;
+        if(!appendClear(rec))return false;
+        std::remove(pendingPath.c_str());
         std::string back;
         if(!readText(storeDir+"/pouch",back)||back!=encoded)return false;
         if(!clearMatches(rec))return false;
@@ -172,6 +283,8 @@ bool applyLocalReward(Room& room){
         // readback again and only acknowledge, never merge a second time.
         std::string back;
         if(!readText(storeDir+"/pouch",back))return false;
+        p21::Pouch parsed;
+        if(!parsed.decode(back))return false;
         if(!clearMatches(rec))return false;
     }
     return room.applySettlementReward();

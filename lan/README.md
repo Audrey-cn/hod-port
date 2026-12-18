@@ -133,3 +133,18 @@ python3 -B r2_bench.py r4-final private/sync slow 3 900
 ### R4 同步等待
 - 显示帧预算追帧：保留 6 步下限，8ms 预算内最多 12 步；`Room::awaitInput` 在同帧突发积压 `3..32` 且非 sustained overload 时短等 canonical batch（单次≤1500us，每帧≤2500us），完整 120 积压慢链路不等待。摘要保持 `99d6b7289801f95`（clean）/`fbdff2eeb2812d18`（slow）。
 - 同窗口 3 轮对照（`logs/r4-base-*` vs `logs/r4-new-*`）：爆发 `drain_after_peak_ms_med 81.4→48.7`、`slowest60 1166.6→1152.6ms`、`max_blocked 233→200ms`、`peak_debt 10→9`；常态 `p99_tick 25.5→20.7ms`、`CPU 5.54→5.10%`；慢链路摘要/峰值119不变。共享宿主波动存在，Mac 环回数据不换算手机。
+
+## P27 R5 房主崩溃/两局旧账本与慢端119复查
+
+```sh
+cd /Users/audrey/项目/hod-port/work/p27-net/lan
+clang++ -std=c++20 -O3 -Wall -Wextra -Werror -ffp-contract=off room.cpp mac.cpp ../base/stage.cpp ../topology/topology.cpp ../topology/floors.cpp ../actors/ambient.cpp ../boss/boss.cpp -o private/lan-mac
+clang++ -std=c++20 -O3 -Wall -Wextra -Werror -ffp-contract=off room.cpp sync.cpp ../base/stage.cpp ../topology/topology.cpp ../topology/floors.cpp ../actors/ambient.cpp ../boss/boss.cpp -o private/sync
+python3 -B recover.py commit_loss_c2s
+python3 -B r5.py host_crash
+python3 -B r5.py host_prepared
+python3 -B r5.py consecutive
+python3 -B sync.py slow
+python3 -B r2_bench.py r5-final ./private/sync slow 3 900
+```
+- 账本为追加多记录日志（保留旧未领完成）；`clear` 为追加完成键历史 + `store/pending` 幂等意图；`r5.py` 三场景在 `logs/r5-*.log`。Java/native 接线补丁见 `logs/R5/`。
