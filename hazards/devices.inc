@@ -17,18 +17,6 @@ uint64_t digest()const {
             include(uint32_t(p.plate.phaseTick));include(uint32_t(p.plate.pressTick));
             include(uint32_t(p.contactTick));
         }
-        if(p.kind==Kind::FallingCeiling||p.kind==Kind::CeilingBlade||p.kind==Kind::CeilingSpike){
-            include(uint32_t(p.ceilState)|(p.ceilArmed<<8)|(p.ceilLatch<<9));
-            include(std::bit_cast<uint32_t>(p.ceilTimer));
-            include(std::bit_cast<uint32_t>(p.ceilVel));
-            include(std::bit_cast<uint32_t>(p.ceilPos));
-            include(std::bit_cast<uint32_t>(p.ceilLimit));
-        }
-        if(p.kind==Kind::Crumble){
-            include(std::bit_cast<uint32_t>(p.crumbleTime));
-            include(uint32_t(p.crumbleContactTick));
-            include(uint32_t(p.crumbleContacts));
-        }
         if(p.pendingTick>=0)include(uint32_t(p.pendingTick)|(p.pendingOn<<31));
     }
     for(const auto& p:pillars){
@@ -76,17 +64,6 @@ void signalChild(int index,bool on,int delivery,int tick){
         child.advance(tick-1);child.drive.send(on,delivery);child.start=tick;
     }else if(child.kind==Kind::Fire){
         pillars[size_t(child.targetX)].send(on,delivery);child.start=tick;
-    }else if(child.kind==Kind::FallingCeiling||child.kind==Kind::CeilingBlade||child.kind==Kind::CeilingSpike){
-        // 8239D640: 522 with a zero level is ignored; 521/522=on sets byte324
-        // only while byte325 is clear. The latch (our ceilLatch) clears at
-        // the end of the retract state, not when the switch turns off.
-        if(!on)return;
-        if(delivery<=tick){
-            if(!child.ceilLatch)CeilingDrive::arm(child);
-            child.start=delivery;child.pendingTick=-1;
-        }else{
-            child.pendingTick=delivery;child.pendingOn=true;
-        }
     }else if(delivery<=tick){
         child.start=on?delivery:-1;child.pendingTick=-1;
     }else{
@@ -98,11 +75,7 @@ void signalChildren(int index,bool on,int delivery,int tick){
 }
 void applyPending(int tick){
     for(auto& a:list)if(a.pendingTick>=0&&a.pendingTick<=tick){
-        if(a.kind==Kind::FallingCeiling||a.kind==Kind::CeilingBlade||a.kind==Kind::CeilingSpike){
-            if(a.pendingOn){CeilingDrive::arm(a);a.start=a.pendingTick;}
-        }else{
-            a.start=a.pendingOn?a.pendingTick:-1;
-        }
+        a.start=a.pendingOn?a.pendingTick:-1;
         a.pendingTick=-1;
     }
 }
@@ -123,20 +96,6 @@ void updatePlates(int tick){
         if(event&PlateDrive::ReleaseStarted)
             signalChildren(int(i),false,a.plate.phaseTick+PlateDrive::delay,tick);
         if(event&PlateDrive::TurnedOff)a.start=-1;
-    }
-}
-// 82391D58 state 2: each 516 contact message increments +256 (reset at the
-// end of the update); the model animation advances min(count,4)*0.25 ticks
-// per dt until the 823D3330 24-tick target duration is reached.
-void updateCrumble(int tick){
-    for(auto& a:list)if(a.kind==Kind::Crumble&&a.start<0){
-        if(a.crumbleContactTick==tick-1){
-            int count=std::clamp(a.crumbleContacts,1,4);
-            a.crumbleTime+=float(count)*0.25f*(1.f/60.f);
-            if(a.crumbleTime>=CrumbleDrive::breakTime){
-                a.start=tick;a.crumbleContacts=0;
-            }
-        }
     }
 }
 void trigger(int index,int tick){
@@ -200,11 +159,14 @@ void enemyLocks(const topology19::Terrain& map,int tick,Occupied occupied){
     }
 }
 static std::pair<float,float> bladeEnd(const Object& a,int tick) {
-    if(a.kind==Kind::SwingBlade)return GuillotineDrive::endpoint(a,tick);
-    if(a.kind==Kind::Pendulum)return BladeDrive::endpoint(a,tick);
-    // 8239D2B8 ceiling traps move +280 from 0 to the fall limit and back.
-    (void)tick;
-    return {a.x,a.y+a.ceilPos};
+    if(a.kind==Kind::SwingBlade)return BladeDrive::endpoint(a,tick);
+    if(a.kind==Kind::FallingCeiling){
+        float y=a.start<0?0.f:std::clamp((tick-a.start)*3.f,0.f,144.f);
+        return {a.x,a.y+y};
+    }
+    float cycles=tick*std::clamp(a.speed,.05f,4.f)/60.f;
+    float phase=cycles-std::floor(cycles);
+    return {a.x,a.y+std::clamp(1.f-std::abs(phase-.55f)*4,0.f,1.f)*96};
 }
 static int rise(const Object& o,int tick){
     if(o.start<0)return 0;
@@ -273,15 +235,6 @@ void resolve(const topology19::Terrain& map,Body& b,float oldX,float oldY,int ti
     if(advance){
         applyPending(ticks);
         updatePlates(ticks);
-        updateCrumble(ticks);
-        for(auto& a:list)if(a.kind==Kind::FallingCeiling||a.kind==Kind::CeilingBlade||a.kind==Kind::CeilingSpike){
-            float limit=144.f;
-            if(map.valid()){
-                auto ground=map.floor(int(a.x),int(a.y)+16,map.height()-1,false);
-                if(ground)limit=float(*ground)-(a.y+CeilingDrive::anchor(a));
-            }
-            CeilingDrive::advance(a,std::max(0.f,limit));
-        }
         for(auto& emitter:pillars){
             if(!emitter.mode)emitter.initialize([&](int x,int y){return map.tile(x,y);});
             emitter.advance(ticks);
@@ -313,16 +266,8 @@ void resolve(const topology19::Terrain& map,Body& b,float oldX,float oldY,int ti
             }
         }else if(a.kind==Kind::Turn||a.kind==Kind::Crumble){
             if(!supportsTop(a,ticks))continue;
-            bool landed=land(a.y,a.x-a.extent,a.x+a.extent);
-            if(a.kind==Kind::Crumble){
-                if(a.start<0&&landed&&b.grounded&&std::abs(b.y-a.y)<.01f&&
-                   std::abs(a.x-b.x)<=a.extent){
-                    if(a.crumbleContactTick!=ticks){a.crumbleContactTick=ticks;a.crumbleContacts=1;}
-                    else ++a.crumbleContacts;
-                }
-            }else if(landed&&(a.start<0||ticks-a.start>=a.targetX+TurnDrive::animation)){
-                a.start=ticks;
-            }
+            if(land(a.y,a.x-a.extent,a.x+a.extent)&&
+                (a.start<0||ticks-a.start>=(a.kind==Kind::Turn?a.targetX+TurnDrive::animation:180)))a.start=ticks;
         }else if(a.kind==Kind::Crate){
             if(land(a.y-32,a.x-16,a.x+16))continue;
             if(b.y<=a.y-32||b.y-36>=a.y||std::abs(b.x-a.x)>=22)continue;

@@ -122,6 +122,13 @@ extern "C" JNIEXPORT void JNICALL Java_dev_audrey_hod_native19_Game_joinRoom(JNI
             std::string out(chars);j->ReleaseStringUTFChars(input,chars);return out;
         };
         lan24::Config cfg;
+        auto cls=j->GetObjectClass(self);
+        auto path=j->GetMethodID(cls,"settlementPath","()Ljava/lang/String;");
+        auto journal=(jstring)j->CallObjectMethod(self,path);
+        j->DeleteLocalRef(cls);
+        if(!journal||j->ExceptionCheck())return;
+        cfg.ledger=str(journal);
+        j->DeleteLocalRef(journal);
         cfg.host=host;cfg.players=players;cfg.ip=str(ip);cfg.code=str(code);
         cfg.stage=game->nextStage;cfg.hard=game->nextHard;cfg.gear=game->preview;cfg.gear.cooldown=0;
         roomBest=0;roomZoom=game->zoom;online=true;usingRoomTextures=false;

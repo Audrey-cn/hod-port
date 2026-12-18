@@ -68,10 +68,10 @@ int saveRoom(JNIEnv* j,jobject self,const Play& p){
     std::string encoded;
     bool retried=key==roomSaveKey19&&!roomSavePayload19.empty();
     if(!retried){
-        // Persistent two-phase ledger: reward is applied at most once. If the
-        // Commit barrier never completed, applySettlementReward refuses and
-        // the prepared record remains for offline reconciliation.
-        if(!lobby.applySettlementReward()){
+        // Verify the barrier before touching inventory. Only acknowledge the
+        // journal after Java has persisted the merged pouch and read it back.
+        lan24::SettlementRecord pending;
+        if(!lobby.settlement(pending)||pending.state!=lan24::SettlementRecord::Committed){
             LOG("room commit duplicate_or_uncommitted slot=%d stage=%d tick=%d",lobby.slot(),p.stageIndex+1,p.ticks);
             j->DeleteLocalRef(cls);return -1;
         }
@@ -100,6 +100,10 @@ int saveRoom(JNIEnv* j,jobject self,const Play& p){
     if(!text||encoded!=text)best=-1;
     if(text)j->ReleaseStringUTFChars(persisted,text);
     j->DeleteLocalRef(persisted);j->DeleteLocalRef(cls);
+    if(best>0&&!lobby.applySettlementReward()){
+        LOG("room reward saved, journal acknowledgement failed");
+        return -1;
+    }
     lan24::SettlementRecord sr;
     const char* ledgerState=lobby.settlement(sr)?lan24::settlementStateName(uint8_t(sr.state)):"none";
     LOG("room commit slot=%d stage=%d tick=%d reward=%d saved=%d retried=%d settle=%s",

@@ -43,6 +43,7 @@ struct Audit {
             // external cancel). Require only that emission/contact happened
             // inside the window and stayed stable for all peers.
             require(first[k]==71&&ready[k]>=first[k]&&last[k]>=ready[k],"emission");
+            if(group*3+k==2)require(last[k]<ticks,"wave never released after pair unlock");
             r<<" sp"<<group*3+k<<"="<<first[k]<<"/"<<ready[k]<<"/"<<last[k]<<"/"<<peak[k];
         }
         r<<" trajectory="<<std::hex<<trajectory.value;

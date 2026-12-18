@@ -237,6 +237,7 @@ public final class Game extends Activity implements GLSurfaceView.Renderer,Chore
     // A single GL thread commits exactly once per completed attempt. The
     // hardware validation run has its own namespace and cannot set a PB.
     private String variant="";
+    public String settlementPath(){return new java.io.File(getFilesDir(),"hod-settlement.ledger").getAbsolutePath();}
     private String roomSuffix="";
     public void networkSlot(boolean on){roomSuffix=on?"_lan24":"";}
     private int selectedChapter;
@@ -334,7 +335,8 @@ public final class Game extends Activity implements GLSurfaceView.Renderer,Chore
             if (pouch != null) {
                 editor.putString("pouch", pouch);
             }
-            editor.apply();
+            if(roomSuffix.isEmpty()) editor.apply();
+            else if(!editor.commit()) return -1;
             android.content.SharedPreferences record=getSharedPreferences(
                 (test?"qa23_campaign":"campaign")+(hard?"_hard":"")+roomSuffix,MODE_PRIVATE);
             android.content.SharedPreferences.Editor history=record.edit();

@@ -393,9 +393,6 @@ struct Room::Impl {
     explicit Impl(Config c):cfg(std::move(c)),seat(cfg.host?0:1){
         if(cfg.ledger.empty()){
             if(const char* env=std::getenv("HOD_LEDGER"))cfg.ledger=env;
-#ifdef __ANDROID__
-            else cfg.ledger="/data/user/0/dev.audrey.hod.native19/files/hod-settlement.ledger";
-#endif
         }
     }
     ~Impl(){stop();}
@@ -965,10 +962,11 @@ bool Room::applySettlementReward(){
     if(!p)return false;
     std::lock_guard lock(p->mutex);
     if(p->settlement.state!=SettlementRecord::Committed)return false;
-    p->settlement.state=SettlementRecord::Applied;
     if(!p->cfg.ledger.empty()){
-        p->ledger.path=p->cfg.ledger;p->ledger.rec=p->settlement;p->ledger.save();
+        p->ledger.path=p->cfg.ledger;p->ledger.rec=p->settlement;
+        if(!p->ledger.applyOnce())return false;
     }
+    p->settlement.state=SettlementRecord::Applied;
     return true;
 }
 }

@@ -40,6 +40,12 @@
 private:
     void cancel(int i){
         auto& l=links[i];
+        // The wave controller has no autonomous stop. Release the leader's
+        // wave when this pair unlocks or breaks. Other effects can outlive it.
+        if(l.action==2){
+            for(auto& shot:player(i).spells.active)
+                if(shot.family==9&&shot.phase==2&&!shot.cancelPending)shot.cancel();
+        }
         l.request=-1;l.wait=0;l.partner=-1;l.active=0;l.action=-1;l.approach=0;l.from=l.to=0;
     }
     void fall(int i){
