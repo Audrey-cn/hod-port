@@ -1,5 +1,6 @@
 #pragma once
 #include "../sync/state.hpp"
+#include "../roster/proficiency.hpp"
 #include <span>
 #include "dual.hpp"
 namespace native19 {
@@ -80,6 +81,10 @@ public:
             // P27 R5: apply the original actor active-skill cancel as soon as
             // the seat update produced hurt/stagger/action change/death.
             productionInterrupt(int(i));
+            // P27 R6: after chest rewards/pickups have updated the seat's P21
+            // pouch, derive category 6/7/8 skill level from owned copies on the
+            // same authoritative Coop tick (all peers see identical pouch data).
+            roster22::proficiency::syncSkillLevel(player(int(i)).gear,player(int(i)).pouch);
             first=false;
         }
         if(first)throw std::logic_error("party defeated");
@@ -113,4 +118,9 @@ public:
         return d.value;
     }
 };
+// P27 R6 single-player wiring helper: app/native.cpp calls this after the
+// authoritative Play update and after decoding the persisted pouch.
+inline void syncSkillProficiency(Play& p){
+    roster22::proficiency::syncSkillLevel(p.gear,p.pouch);
+}
 }
