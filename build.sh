@@ -42,11 +42,14 @@ javac --release 8 -classpath "$jar" -d "$p/classes" "$source_file"
 cd "$p"
 zip -q -0 base.apk classes.dex lib/arm64-v8a/libhod19.so
 "$bt/zipalign" -P 16 -f 4 base.apk aligned.apk
-if [[ ! -e native.jks ]];then
+signing="${HOD_SIGNING_DIR:-$p}"
+if [[ -n "${HOD_SIGNING_DIR:-}" ]];then
+    test -f "$signing/native.jks" && test -f "$signing/key.pass" || exit 1
+elif [[ ! -e native.jks ]];then
     openssl rand -hex 32 > key.pass
     keytool -genkeypair -storetype PKCS12 -keystore native.jks -alias local -keyalg RSA -keysize 3072 -validity 3650 -storepass:file key.pass -dname "CN=Local Native Test"
 fi
-"$bt/apksigner" sign --ks native.jks --ks-pass file:key.pass --out native19.apk aligned.apk
+"$bt/apksigner" sign --ks "$signing/native.jks" --ks-pass "file:$signing/key.pass" --out native19.apk aligned.apk
 "$bt/apksigner" verify native19.apk
 "$bt/zipalign" -c -P 16 4 native19.apk
 shasum -a 256 native19.apk

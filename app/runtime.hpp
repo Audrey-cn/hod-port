@@ -39,7 +39,7 @@ inline Input unpack(unsigned mask,unsigned edge) {
 class Commands {
     struct Sample {int64_t time;unsigned down,edge;};
     // Dynamic transition log: no fixed ring or silent overflow merge. Each
-    // through() call returns at most one queued transition in timestamp order,
+    // throughTransition() call returns at most one queued transition in timestamp order,
     // so press, release and press-again remain distinct ticks even when their
     // timestamps both precede one deadline.
     std::vector<Sample> entries;
@@ -54,9 +54,12 @@ public:
         std::lock_guard lock(mutex);
         entries.push_back({time,down,edge});
     }
-    Input through(int64_t deadline){
+    // Local simulation latches all edges due within a tick and the final held state.
+    // Lockstep consumes ordered transitions to preserve rapid repeated presses.
+    Input through(int64_t deadline,bool ordered=false){
         std::lock_guard lock(mutex);
-        if(begin<entries.size()&&entries[begin].time<=deadline){
+        unsigned edges=0;
+        while(begin<entries.size()&&entries[begin].time<=deadline){
             auto s=entries[begin++];
             held=s.down;
             if(begin==entries.size()){entries.clear();begin=0;}
@@ -64,9 +67,13 @@ public:
                 entries.erase(entries.begin(),entries.begin()+static_cast<long>(begin));
                 begin=0;
             }
-            return unpack(held,s.edge);
+            edges|=s.edge;
+            if(ordered)break;
         }
-        return unpack(held,0);
+        return unpack(held,edges);
+    }
+    Input throughTransition(int64_t deadline){
+        return through(deadline,true);
     }
     bool queued(){
         std::lock_guard lock(mutex);return begin<entries.size();
@@ -75,14 +82,14 @@ public:
 struct Clock {
     int64_t last=0,scaled=0;
     void resume(){last=scaled=0;}
-    template<class F> void update(int64_t time,Commands& commands,F advance,int64_t maxDelta=250000000) {
+    template<class F> void update(int64_t time,Commands& commands,F advance,int64_t maxDelta=250000000,bool ordered=false) {
         if(!last){last=time;return;}
         if(time<=last)return;
         auto dt=std::min<int64_t>(time-last,maxDelta);
         last=time;scaled+=dt*60;
         while(scaled>=1000000000) {
             scaled-=1000000000;
-            advance(commands.through(time-scaled/60));
+            advance(commands.through(time-scaled/60,ordered));
         }
     }
 };

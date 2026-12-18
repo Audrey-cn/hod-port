@@ -25,7 +25,7 @@ using sync20::put32;
 using Clock=std::chrono::steady_clock;
 using Deadline=Clock::time_point;
 using native19::Input;
-constexpr uint32_t revision=0x1a0003; // Bump on any simulation or wire change.
+constexpr uint32_t revision=0x1b0001; // Bump on any simulation or wire change.
 constexpr int delay=2;
 constexpr auto ioTimeout=6s,loadTimeout=30s;
 struct Failure {const char* text; State state=State::Failed;};

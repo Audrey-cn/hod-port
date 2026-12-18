@@ -12,7 +12,7 @@ int main(){
         for(int i=0;i<200;++i)c.push(1000+i,i%2?(Strike):0u,(i==100||i==150)?Strike:0u);
         int edges=0,transitions=0;bool orderOk=true;
         while(c.queued()){
-            auto in=c.through(99999);
+            auto in=c.throughTransition(99999);
             unsigned expect=(transitions%2)?Strike:0u;
             if(in.down!=expect)orderOk=false;
             ++transitions;
@@ -30,8 +30,8 @@ int main(){
         c.push(2000,Strike,Strike);
         c.push(2001,0,0);
         c.push(2002,Strike,Strike);
-        auto a=c.through(2002);auto b=c.through(2002);auto d=c.through(2002);
-        auto e=c.through(9999);
+        auto a=c.throughTransition(2002);auto b=c.throughTransition(2002);auto d=c.throughTransition(2002);
+        auto e=c.throughTransition(9999);
         int edges=int((a.pressed&Strike)!=0)+int((b.pressed&Strike)!=0)+int((d.pressed&Strike)!=0);
         bool good=edges==2&&a.down==Strike&&b.down==0&&d.down==Strike&&e.down==Strike&&!c.queued();
         std::cout<<"B merge 1st_down="<<a.down<<"/edge"<<int((a.pressed&Strike)!=0)
@@ -43,8 +43,8 @@ int main(){
     // C: future timestamp is not consumed before its deadline.
     {
         Commands c;c.push(5000,Strike,Strike);
-        auto early=c.through(4000);bool q1=c.queued();
-        auto on=c.through(5000);bool q2=c.queued();
+        auto early=c.throughTransition(4000);bool q1=c.queued();
+        auto on=c.throughTransition(5000);bool q2=c.queued();
         bool good=q1&&early.down==0&&!q2&&on.down==Strike&&(on.pressed&Strike);
         std::cout<<"C deadline early_queued="<<q1<<" on_time_edge="<<int((on.pressed&Strike)!=0)
                  <<" drained="<<!q2<<" exact="<<good<<std::endl;

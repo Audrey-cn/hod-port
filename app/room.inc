@@ -185,14 +185,14 @@ int paintRoom(JNIEnv* j,jobject self,int w,int h,int64_t now,int buttons,uint64_
         };
         // Bounded backlog/backpressure policy:
         //  * recoverable burst (< Pace::capacity samples): 60 Hz logical clock
-        //    continues and the up-to-3 step burst catches up.
+        //    continues and the up-to-6 step burst catches up.
         //  * sustained overload: when Pace is full (or preserved transition
         //    edges are replaying) wall-time accumulation stops by pinning
         //    clock19.last to now; no sample is dropped or merged and no logical
         //    tick is skipped. UI events are drained every display frame into
         //    a lossless transition journal (bounded to 128, explicit abort on
-        //    overflow) so upstream Commands never fills to its 128 merge path.
-        auto drainUI=[&](){capture(queue19.through(now));};
+        //    overflow). The upstream queue keeps timestamped transitions.
+        auto drainUI=[&](){capture(queue19.throughTransition(now));};
         if(roomOverloadActive&&pace.samples.empty()&&pendingRoom.empty()){
             roomOverloadNs+=uint64_t(std::max<int64_t>(0,now-roomOverloadStart));
             roomOverloadActive=false;
@@ -213,7 +213,7 @@ int paintRoom(JNIEnv* j,jobject self,int w,int h,int64_t now,int buttons,uint64_
             drainUI();
         }else{
             auto update=[&](int64_t at){
-                clock19.update(at,queue19,tickInput,6000000000LL);
+                clock19.update(at,queue19,tickInput,6000000000LL,true);
             };
             constexpr int64_t maxDelta=6000000000LL;
             if(clock19.last&&now>clock19.last){
