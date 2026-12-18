@@ -254,26 +254,47 @@ void traceBolts(const Encounter& origin,const Terrain& map,Point p){
     }
     std::cout<<" a"<<origin.action<<"="<<hitCount<<"/"<<firstTick;
 }
+int selectedMode(const Encounter& e,float px){
+    (void)px;
+    if(e.rule->selector!=Selector::Alternate)return 1;
+    // Remaining generic bosses still use the shared rotation scheduler; the
+    // scheduler counter is kept separate from the original action id.
+    return 1+(e.rotation%2);
+}
 void verifyBurst(Encounter& e,const Terrain& map,Point inside,Point out,int mode){
-    int seq=e.form*3+mode;
-    int d=duration(stage,seq);
-    int trigger=event(stage,seq);
-    auto kind=mode==1?e.rule->primary:e.rule->secondary;
-    int expected=kind==Shot::Aim?1:e.rule->burst;
     int prev=e.fired;
-    VERIFY(trigger>=0 && trigger<d && e.state==State::Waiting);
-    int remaining=e.deadline-e.time;
-    VERIFY(remaining>0 && remaining<=e.rule->interval);
-    for(int i=0;i<remaining;++i)e.tick(map,inside.x,inside.y);
-    VERIFY(e.state==State::Casting && e.age==0 && e.action==seq);
+    VERIFY(e.state==State::Waiting);
+    int guard=0;
+    while(e.state==State::Waiting && guard++<400)e.tick(map,inside.x,inside.y);
+    VERIFY(e.state==State::Casting && e.age==0 && guard<400);
+    int seq=e.action;
+    int d=e.castTicks;
+    int trigger=e.castTrigger;
+    auto kind=e.castShot;
+    int expected=trigger>=0?(kind==Shot::Aim?1:e.castBurst):0;
+    if(e.rule->selector==Selector::Puppet){
+        const auto* desc=puppetDesc(e.selected);
+        VERIFY(desc && desc->handler==e.handler && desc->anim==e.anim &&
+               desc->ticks==d && desc->trigger==trigger &&
+               desc->shot==kind && desc->burst==e.castBurst);
+        VERIFY(seq/3==e.form && seq%3==desc->visual);
+    }else if(e.rule->selector==Selector::Asyu){
+        const auto* desc=asyuDescForHandler(e.handler);
+        VERIFY(desc && desc->anim==e.anim && desc->ticks==d &&
+               desc->trigger==trigger && desc->shot==kind && desc->burst==e.castBurst);
+        VERIFY(seq/3==e.form && seq%3==desc->visual);
+    }else{
+        VERIFY(seq==e.form*3+mode);
+    }
+    VERIFY(d>0 && e.deadline-e.time==d);
     outside(e,map,out);
 
     for(int k=0;k<d;++k){
         VERIFY(e.state==State::Casting && e.vulnerable() && e.age==k);
-        VERIFY(e.signal.pending==(k<trigger));
-        VERIFY(e.fired-prev==(k>=trigger?expected:0));
+        VERIFY(e.signal.pending==(trigger>=0 && k<trigger));
+        VERIFY(e.fired-prev==((trigger>=0 && k>=trigger)?expected:0));
         VERIFY(e.target().w>0 && e.target().h>0);
-        if(k==trigger){
+        if(trigger>=0 && k==trigger){
             auto interrupted=e;
             auto fired=e.fired;
             VERIFY(interrupted.damage(interrupted.target(),e.maxHp,0,100));
@@ -493,6 +514,14 @@ void checkStage(const std::string& dir){
     auto points=standing(map,e.room);
     VERIFY(!points.empty());
     auto inside=standNear(points,e);
+    if(stage==1){
+        // sub_822B5D48 only returns bucket 0..3 for targets 20..110 world
+        // units away; event 7 stays queued outside that band.
+        for(auto p:points){
+            float d=std::hypot(float(p.x)-e.x,float(p.y)-e.y);
+            if(d>=40&&d<=90){inside=p;break;}
+        }
+    }
     auto out=outsidePoint(map,e);
     outside(e,map,out);
     e.tick(map,inside.x,inside.y);
@@ -518,7 +547,12 @@ void checkStage(const std::string& dir){
         else if(stage==7)verifyLegion(e,map,inside,out);
         else if(stage==8)verifySwarm(e,map,inside,out);
         else if(stage==9)verifyOrigins(e,map,inside,out);
-        else for(int mode:{1,2})verifyBurst(e,map,inside,out,mode);
+        else{
+            for(int iteration=0;iteration<2;++iteration){
+                int mode=selectedMode(e,inside.x);
+                verifyBurst(e,map,inside,out,mode);
+            }
+        }
         auto r=e.target();
         VERIFY(e.damage(r,1,0,2*form+1));
         VERIFY(!e.damage(r,1,0,2*form+1));

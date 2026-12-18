@@ -1,6 +1,22 @@
 #pragma once
 #include <cstdint>
+#include <initializer_list>
 namespace raid23 {
+// Ryukotsu shot descriptor/lifecycle rules from dllshotFumaRyukotsuShot
+// vtable 0x85401DC0 slots 14/17/18 (and slot 16 tail-calling slot 18).
+// type is the original descriptor type id (2/4/5); aux is +804.
+struct RyuShotDesc {
+    int type=0,anim=0;
+    std::uint32_t flags=0;
+    float param=0;
+};
+struct RyuShotRules {
+    static bool aliveSlot14(int type){return type>=3&&type<=5;}
+    static bool aliveSlot17(int type){return type>=2&&type<=4;}
+    static bool aliveSlot18(int type,int aux){
+        return type==2||((type==3||type==4)&&aux<=0);
+    }
+};
 // DLL_Ryukotsu 1B38, 1FF8, 3138, 3A38, 4140. The next choice depends
 // on the preceding action, streak, facing and teleport/pattern byte.
 struct Ryu {

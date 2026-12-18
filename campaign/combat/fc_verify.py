@@ -32,7 +32,8 @@ def main(dlc):
     parts=[module(root,'enemy/DLL_FcDracula','f137c3a576a1c0dd9f7df395cfed574f5f434813b404f1e66dd042c150e0cb41',
                  helpers+' sub_8BF19A60 sub_8BF19B40 sub_8BF15328 sub_8BF13348 '
                  'sub_8BF149B8 sub_8BF14C58 sub_8BF15068 sub_8BF19DB8 sub_8BF15558 '
-                 'sub_8BF15020 sub_8BF26368 sub_8BF26390 sub_8BF263B8 sub_8BF125B8 sub_8BF14FA8 sub_8BF13F30 sub_8BF14100 sub_8BF13888',
+                 'sub_8BF15020 sub_8BF26368 sub_8BF26390 sub_8BF263B8 sub_8BF125B8 sub_8BF14FA8 sub_8BF13F30 sub_8BF14100 sub_8BF13888 '
+                 'sub_8BF10060 sub_8BF10068',
                  [(1472,4),(7440,130),(201032,14),(202004,3),(0x30170,30),(0x304a0,2)]),
            module(root,'shot/dllshotFcDraFire','1bde1178ae15b2677a3962cf07790115d527f86d2da27ab4e0eed2195a34c2a4',
                   'sub_85611AE0 sub_85611C90',[(7356,28),(0x3144c,1)]),
@@ -46,7 +47,7 @@ def compare(template,parts):
     with tempfile.TemporaryDirectory() as tmp:
         test=Path(tmp)/'compare'
         subprocess.run(['clang++','-std=c++23','-O2','-ffp-contract=off','-Wno-asm-operand-widths',
-                        '-I'+str(SDK/'include'),'-I'+str(SDK/'thirdparty/simde'),'-I'+str(HERE),
+                        '-I'+str(SDK/'include'),'-I'+str(SDK/'thirdparty/simde'),'-I'+str(HERE),'-I'+str(HERE.parents[1]/'encounter'),
                         '-x','c++','-','-o',test],input=code.encode(),check=True)
         subprocess.run([test],input=fixture,check=True)
 if __name__=='__main__':

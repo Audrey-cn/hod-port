@@ -56,13 +56,15 @@ inline void Encounter::ryuTick(const topology19::Terrain& map,float px,float py)
     }
     ++a.frame;
     constexpr float dt=fc24::step;
-    auto submit=[&](float ox,float oy,float dx,float dy){
-        // Spawn points, IDs and owner timing come from the enemy DLL.
-        // Native projectile adapter retains the previous flight speed.
+    auto submit=[&](float ox,float oy,float dx,float dy,int type,std::uint32_t flags,float param){
+        // Spawn points, type ids and descriptor flags come from the enemy DLL
+        // sub_8BF17128 records. Flight still uses the retained native speed
+        // until the base shot integration is recovered.
         float length=std::hypot(dx,dy);
         if(length<=0)return;
         for(auto& b:shots)if(!b.life){
             b={ox,oy,dx*3.4f/length,dy*3.4f/length,0,190,Shot::Aim};
+            b.ryu=true;b.originalType=type;b.originalFlags=flags;b.originalParam=param;
             ++fired;break;
         }
     };
@@ -88,9 +90,9 @@ inline void Encounter::ryuTick(const topology19::Terrain& map,float px,float py)
             end=a.frame>=fc24::delay(1.5f);
         }else{
             if(!a.phase&&a.last==4&&a.frame==fc24::delay(.5f))
-                submit(x+24*dir,y-16,float(dir),0);
+                submit(x+24*dir,y-16,float(dir),0,4,0x4000010Au,1.0f);
             if(a.phase&&a.last>1&&a.frame==fc24::delay(std::fma(-15.f,.01668335125f,.5f)))
-                submit(x+16*dir,y-(a.last==2?34:17),float(dir),0);
+                submit(x+16*dir,y-(a.last==2?34:17),float(dir),0,4,0x400040AAu,1.0f);
             end=a.frame>=fc24::delay(1.f);
         }
     }else if(a.last==1){
@@ -99,7 +101,7 @@ inline void Encounter::ryuTick(const topology19::Terrain& map,float px,float py)
         if(age>=duration(stage,action)){
             if(a.pose==7){
                 pose(9);
-                if(a.enhanced)submit(px,y-160,0,1);
+                if(a.enhanced)submit(px,y-160,0,1,2,0x4000000Au,1.0f);
             }else if(a.pose==9)pose(10);
             else end=true;
         }
@@ -109,18 +111,18 @@ inline void Encounter::ryuTick(const topology19::Terrain& map,float px,float py)
         if(age>=fc24::delay(a.last==3?.5f:1.f)){
             pose(8);
             if(a.last==3){
-                if(a.variant)submit(x-50,y-130,px-x+50,py-y+130);
+                if(a.variant)submit(x-50,y-130,px-x+50,py-y+130,4,0x4000100Au,1.0f);
                 else for(int degrees:a.angles){
                     float theta=2*degrees*.01745329238f;
-                    submit(x-50,y-130,std::cos(theta),std::sin(theta));
+                    submit(x-50,y-130,std::cos(theta),std::sin(theta),5,0x4000900Au,1.0f);
                 }
             }else if(a.variant==1){
                 for(int i=-4;i<=4;++i){
                     float column=px+i*60;
-                    if(column>=3710&&column<=4180)submit(column,y-160,0,1);
+                    if(column>=3710&&column<=4180)submit(column,y-160,0,1,2,0x4000000Au,1.0f);
                 }
-            }else if(a.variant==0)submit(x-100,y-130,px-x+100,py-y+130);
-            else submit(x-100,y-130,-1,0);
+            }else if(a.variant==0)submit(x-100,y-130,px-x+100,py-y+130,4,0x4000100Au,1.0f);
+            else submit(x-100,y-130,-1,0,4,0x4000100Au,1.0f);
         }
     }else end=age>=duration(stage,action);
     if(end){

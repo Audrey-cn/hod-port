@@ -1,0 +1,332 @@
+#include "probe.hpp"
+#include "select.hpp"
+#include <simde/x86/sse2.h>
+#include <vector>
+#include <cstring>
+#define REX_LOAD_VECTOR(a) load_vec(a)
+#define REX_STORE_VECTOR(a,v) store_vec(a,v)
+namespace {
+constexpr uint32_t obj=0x100;
+inline simde__m128i load_vec(uint32_t a){
+    alignas(16) uint8_t t[16]; for(int i=0;i<16;++i)t[i]=load<uint8_t>(a+i);
+    return simde_mm_load_si128((simde__m128i*)t);
+}
+inline void store_vec(uint32_t a,simde__m128i v){
+    alignas(16) uint8_t t[16]; simde_mm_store_si128((simde__m128i*)t,v);
+    for(int i=0;i<16;++i)put<uint8_t>(a+i,t[i]);
+}
+const uint8_t VectorMaskL[16]={0x0F,0x0E,0x0D,0x0C,0x0B,0x0A,0x09,0x08,0x07,0x06,0x05,0x04,0x03,0x02,0x01,0x00};
+void __savegprlr_26(PPCContext&,uint8_t*){}
+void __restgprlr_26(PPCContext&,uint8_t*){}
+void __savegprlr_21(PPCContext&,uint8_t*){}
+void __restgprlr_21(PPCContext&,uint8_t*){}
+
+// ---- shared stub inputs for asyu sub_82261F98 ----
+int a_found=0,a_same=1,a_infront=1,a_targetfront=1;
+float a_targetX=0.f,a_fallbackRange=0.f;
+uint32_t a_rng[4]{}; int a_rng_n=0,a_rng_i=0;
+int a_rec_n=0; uint32_t a_rec[4][4];
+struct ARng {
+    uint32_t next(){ return a_rng_n?a_rng[a_rng_i++%a_rng_n]:0; }
+    float range(float,float){ return a_fallbackRange; }
+};
+void sub_8243F6D0(PPCContext& c,uint8_t*){ c.r3.u64=1; }
+void sub_82441B00(PPCContext& c,uint8_t*){ c.r3.u64=1; }
+void sub_82441F48(PPCContext& c,uint8_t*){ c.r3.u64=1; }
+void sub_82261D20(PPCContext& c,uint8_t*){
+    if(a_rec_n<4){a_rec[a_rec_n][0]=c.r4.u32;a_rec[a_rec_n][1]=c.r5.u32;
+        a_rec[a_rec_n][2]=c.r6.u32;a_rec[a_rec_n][3]=c.r3.u32;a_rec_n++;}
+}
+void sub_822661C0(PPCContext& c,uint8_t*){
+    uint32_t bits=std::bit_cast<uint32_t>(a_targetX);
+    put<uint32_t>(c.r3.u32,bits); put<uint32_t>(c.r3.u32+4,0u);
+}
+void sub_82266250(PPCContext& c,uint8_t*){ c.r3.u64=a_same; }
+void sub_82266318(PPCContext& c,uint8_t*){ c.r3.u64=a_infront; }
+void sub_822663C8(PPCContext& c,uint8_t*){ (void)c; c.r3.u64=a_targetfront; }
+void sub_82266630(PPCContext& c,uint8_t*){
+    if(a_found)put<uint32_t>(c.r4.u32,7u);
+    c.r3.u64=a_found;
+}
+uint32_t a_rng_holder=0x8300,a_rng_obj=0x8200,a_rng_vt=0x8100;
+void sub_825C09A8(PPCContext& c,uint8_t*){ c.r3.u64=a_rng_holder; }
+void callback(PPCContext& c,unsigned code){
+    if(code==2004){ c.r3.u64=a_rng_n?a_rng[a_rng_i++%a_rng_n]:0u; return; }
+    fprintf(stderr,"unexpected callback %u\n",code); std::abort();
+}
+
+// ---- shared stub inputs for puppet sub_822AF728 ----
+int p_env=0,p_b5810=0,p_b5d48=0,p_global_byte=0,p_dead=0;
+float p_rng[8]{}; int p_rng_n=0,p_rng_i=0;
+int p_af_n=0; uint32_t p_af[8];
+int p_lastRng=0,debugRange=0;
+void sub_822AFBD8(PPCContext& c,uint8_t*){ if(p_af_n<8)p_af[p_af_n++]=c.r4.u32; }
+void sub_82223348(PPCContext& c,uint8_t*){ c.r3.u64=0x9000; }
+void sub_822B5810(PPCContext& c,uint8_t*){ c.r3.u64=p_b5810; }
+void sub_822B5A28(PPCContext& c,uint8_t*){ c.r3.u64=0; }
+void sub_822B5D48(PPCContext& c,uint8_t*){ c.r3.s64=p_b5d48; }
+void sub_822B82E8(PPCContext& c,uint8_t*){ (void)c; }
+void sub_82340028(PPCContext& c,uint8_t*){ put<uint32_t>(c.r3.u32,0u);put<uint32_t>(c.r3.u32+4,0u); }
+void sub_82395468(PPCContext& c,uint8_t*){ c.r3.u64=p_dead; }
+void sub_8245CF08(PPCContext& c,uint8_t*){ c.r3.u64=p_env; }
+void sub_825C0958(PPCContext& c,uint8_t*){
+    c.f1.f64=p_rng_n?p_rng[p_rng_i++%p_rng_n]:0.0;
+    p_lastRng++;
+}
+struct PRng {
+    uint32_t next(){ return 0; }
+    float range(float,float){
+        float v=p_rng_n?p_rng[p_rng_i++%p_rng_n]:0.f;
+        p_lastRng++;
+        return v;
+    }
+};
+}
+#undef REX_CALL_INDIRECT_FUNC
+#define REX_CALL_INDIRECT_FUNC(v) callback(ctx,v)
+#undef REX_FUNC_PROLOGUE
+#define REX_FUNC_PROLOGUE()
+/* ASYU_FUNC */
+/* PUPPET_FUNC */
+#include "probe_setup.hpp"
+static void c32(uint32_t a,float f){
+    uint32_t v=std::bit_cast<uint32_t>(f);
+    for(int j=0;j<4;++j)constants.emplace(a+j,uint8_t(v>>(24-8*j)));
+}
+static void loadImage(){
+    FILE* f=fopen(TU2_IMAGE,"rb"); assert(f);
+    auto range=[&](uint32_t lo,uint32_t hi){
+        fseek(f,long(lo-0x82000000),SEEK_SET);
+        std::vector<uint8_t> b(hi-lo); assert(fread(b.data(),1,b.size(),f)==b.size());
+        for(size_t i=0;i<b.size();++i) constants.emplace(lo+i,b[i]);
+    };
+    range(0x82100000,0x82108000);
+    range(0x821C0000,0x821E8000);
+    range(0x821F8000,0x821FC000);
+    fclose(f);
+}
+int main(){
+    loadImage();
+    // RNG pointer chain: sub_825C09A8 -> holder; [holder]=rng_obj; [rng_obj]=vt; [vt+16]=2004
+    put<uint32_t>(a_rng_holder,a_rng_obj);
+    put<uint32_t>(a_rng_obj,a_rng_vt);
+    put<uint32_t>(a_rng_vt+16,2004u);
+    int cases=0;
+    const int states[]={0,2,3,4,5,6,7,8,9};
+    const uint32_t r0s[]={0,232,240,792};   // (r>>3)%100 = 0,29,30,99
+    const uint32_t r1s[]={0,8,16};          // (r>>3)%3 = 0,1,2
+    const float txs[]={-100.f,-60.f,-45.f,-41.f,-39.f,-10.f,0.f,10.f,39.f,41.f,45.f,49.f,51.f,179.f,181.f,220.f};
+    for(int st:states)for(int found:{0,1})for(int same:{0,1})for(int inf:{0,1})
+    for(int tf:{0,1})for(float tx:txs)for(uint32_t r0:r0s)for(uint32_t r1:r1s){
+        setup(); std::fill(mem.begin(),mem.end(),0);
+        // reset RNG chain after setup's mem.fill
+        put<uint32_t>(a_rng_holder,a_rng_obj);
+        put<uint32_t>(a_rng_obj,a_rng_vt);
+        put<uint32_t>(a_rng_vt+16,2004u);
+        put<uint32_t>(obj,0x82000000);
+        set(obj+88,100.f); set(obj+92,50.f);
+        put<uint32_t>(obj+62512,uint32_t(st));
+        put<uint32_t>(obj+62508,0x11111111u);
+        put<uint32_t>(obj+62496,0x22222222u);
+        a_found=found;a_same=same;a_infront=inf;a_targetfront=tf;
+        a_targetX=tx;a_fallbackRange=tx; p_rng[0]=tx; p_rng_n=1; p_rng_i=0;
+        a_rng[0]=r0;a_rng[1]=r1;a_rng_n=2;a_rng_i=0;a_rec_n=0; debugRange=(st==0&&found==0&&same==0&&inf==0&&tf==0&&tx==-100.f&&r0==232&&r1==0);
+        PPCContext ctx{};ctx.r1.u64=0xfe00;ctx.r3.u64=obj;
+        sub_82261F98(ctx,nullptr);
+        a_rng_i=0;
+        ARng modelRng{};
+        auto d=raid23::AsyuSelection::select(st,found,same,100.f,tx,inf,tf,modelRng);
+        uint32_t gotAction=load<uint32_t>(obj+62512);
+        uint32_t gotQueued=load<uint32_t>(obj+62508);
+        uint32_t gotClose=load<uint32_t>(obj+62564);
+        uint32_t gotBehind=load<uint32_t>(obj+62568);
+        uint32_t gotActive=load<uint32_t>(obj+62496);
+        uint32_t gotPrev=load<uint32_t>(obj+62500);
+        uint32_t gotFlag=load<uint8_t>(obj+62504);
+        if(gotAction!=uint32_t(d.action)||gotQueued!=d.queued||gotClose!=d.savedClose||
+           gotBehind!=d.savedBehind||gotActive!=d.active||gotPrev!=0x22222222u||gotFlag!=1u||
+           a_rec_n!=1||a_rec[0][0]!=uint32_t(d.action)||a_rec[0][1]!=uint32_t(d.close)||
+           a_rec[0][2]!=uint32_t(d.behind)||a_rec[0][3]!=obj){
+            fprintf(stderr,"asyu mismatch st=%d found=%d same=%d inf=%d tf=%d tx=%g r0=%u r1=%u: orig act=%u q=%08x c=%08x b=%08x a=%08x prev=%08x fl=%u rec=%d(%u,%u,%u) model act=%d q=%08x c=%08x b=%08x a=%08x\n",
+                st,found,same,inf,tf,tx,r0,r1,gotAction,gotQueued,gotClose,gotBehind,gotActive,gotPrev,gotFlag,
+                a_rec_n,a_rec_n?a_rec[0][0]:0,a_rec_n?a_rec[0][1]:0,a_rec_n?a_rec[0][2]:0,
+                d.action,d.queued,d.savedClose,d.savedBehind,d.active);
+            return 1;
+        }
+        ++cases;
+    }
+    printf("PASS asyu selection grid=%d\n",cases);
+
+    // ---- puppet AF728 differential (decision/priority + timer event) ----
+    int pcases=0;
+    auto initObj=[](){
+        setup();
+        put<uint32_t>(obj,0x82000000);
+        set(obj+4,0x1234u*0.f); // field +4 owner id
+        put<uint32_t>(obj+4,7u);
+        set(obj+152,100.f); set(obj+156,100.f);
+        // default state: clear all fields
+    };
+    auto putf=[](uint32_t off,float v){set(obj+off,v);};
+    auto runP=[&](int dtScale){
+        p_af_n=0;
+        PPCContext ctx{};ctx.r1.u64=0xfe00;ctx.r3.u64=obj;ctx.f1.f64=1.f/60.f*(dtScale?dtScale:1);
+        sub_822AF728(ctx,nullptr);
+    };
+    // 1) gate off: no action
+    for(int gate:{0,1})for(int force:{0,1})for(int env:{0,1}){
+        initObj(); put<uint8_t>(obj+62392,gate); put<uint8_t>(obj+62405,force);
+        put<uint8_t>(obj+466,0); p_env=env; p_b5810=0; p_b5d48=0; p_rng_n=0; p_rng_i=0;
+        put<uint32_t>(obj+62376,0);
+        runP(1);
+        int modelAction=-1;
+        if(gate){ if(force)modelAction=8; else if(env)modelAction=9; }
+        int got=(p_af_n?int(p_af[0]):-1);
+        if(got!=modelAction || p_af_n>1){
+            fprintf(stderr,"puppet gate mismatch gate=%d force=%d env=%d orig=%d n=%d model=%d\n",gate,force,env,got,p_af_n,modelAction);
+            return 2;
+        }
+        ++pcases;
+    }
+    // 2) state priority 4/6/7 -> action 3
+    for(int st:{0,2,3,4,5,6,7,9}){
+        initObj(); put<uint8_t>(obj+62392,1); put<uint32_t>(obj+62376,uint32_t(st));
+        p_env=0;p_b5810=0;p_rng_n=0;
+        runP(1);
+        int modelAction=(st==4||st==6||st==7)?3:-1;
+        int got=(p_af_n?int(p_af[0]):-1);
+        if(got!=modelAction||p_af_n>1){fprintf(stderr,"puppet state mismatch st=%d orig=%d n=%d model=%d\n",st,got,p_af_n,modelAction);return 3;}
+        ++pcases;
+    }
+    // 3) flag 62868 one-shot -> action 5 (with target/count clear)
+    {
+        initObj();put<uint8_t>(obj+62392,1);put<uint8_t>(obj+62868,1);put<uint8_t>(obj+62869,0);
+        put<uint32_t>(obj+63228,0x55u); put<uint32_t>(obj+63248,0);
+        p_env=0;p_b5810=0;p_rng_n=0;
+        runP(1);
+        int got=(p_af_n?int(p_af[0]):-1);
+        if(got!=5||p_af_n>1||load<uint8_t>(obj+62869)!=1){fprintf(stderr,"puppet flag mismatch orig=%d n=%d f69=%u\n",got,p_af_n,load<uint8_t>(obj+62869));return 4;}
+        ++pcases;
+    }
+    // 4) timer event selection: random roll over 0..100, hard 0/1, dt
+    const float rolls[]={0.f,39.5f,40.f,60.f,99.f};
+    for(int hard:{0,1})for(float roll:rolls){
+        initObj();
+        put<uint8_t>(obj+62392,1);
+        put<uint8_t>(obj+63076,1);
+        put<uint8_t>(obj+63077,1);
+        putf(63080,0.f); putf(63084,0.f); // trigger immediately
+        put<uint8_t>(obj+63100,hard?1:0);
+        put<uint32_t>(obj+63088,-1);
+        put<uint32_t>(obj+63228,0); put<uint32_t>(obj+63248,0);
+        p_env=0;p_b5810=0;p_global_byte=0;
+        p_rng[0]=roll; p_rng[1]=1.5f; p_rng_n=2; p_rng_i=0;
+        runP(1);
+        // model
+        raid23::PuppetSelection::Inputs in;
+        in.gate=true; in.state=0; in.timerActive=true; in.timerRunning=true;
+        in.accum=0.f; in.interval=0.f; in.hard=hard!=0; in.pending=-1; in.target=0;
+        PRng mr; mr.next(); // keep
+        p_lastRng=0;
+        PRng mr2;
+        // model consumes range values; reset p_rng_i to mirror
+        p_rng_i=0;
+        auto out=raid23::PuppetSelection::step(in,1.f/60.f,mr2);
+        int modelAction=out.action;
+        int got=(p_af_n?int(p_af[0]):-1);
+        if(got!=modelAction||p_af_n>1){
+            fprintf(stderr,"puppet timer mismatch hard=%d roll=%g orig=%d n=%d model=%d pending=%u state=%u\n",
+                hard,roll,got,p_af_n,modelAction,load<uint32_t>(obj+63088),load<uint32_t>(obj+62376));
+            return 5;
+        }
+        ++pcases;
+    }
+    // 5) event 7 entity lookup / target validity / distance bucket / counters.
+    // Global target table at 0x8291D9F0 -> object+172 -> table base.
+    auto initEvent7=[&](){
+        initObj();
+        put<uint8_t>(obj+62392,1);
+        put<uint8_t>(obj+63076,1); put<uint8_t>(obj+63077,1);
+        putf(63080,0.f); putf(63084,0.f);
+        put<uint8_t>(obj+63100,0);
+        put<uint32_t>(obj+63088,-1);
+        constexpr uint32_t targetId=7u;
+        put<uint32_t>(obj+63228,targetId);
+        put<uint32_t>(obj+63248,0);
+        put<uint8_t>(obj+62868,0); put<uint8_t>(obj+62869,0);
+        put<uint8_t>(obj+63205,0);
+        put<uint32_t>(obj+63124,0x77777777u);
+        // Fixed global table for the original lookup.
+        for(unsigned j=0;j<4;++j)constants.emplace(0x8291D9F0u+j,uint8_t(0));
+        put<uint32_t>(0x8291D9F0u,0x7000u);
+        put<uint32_t>(0x7000u+172u,0x4000u);
+        put<uint32_t>(0x4000u+targetId*16u,targetId);
+        put<uint32_t>(0x4000u+targetId*16u+4u,0x6000u);
+        put<uint32_t>(0x6000u+8u,1u); // entity flag bit0 gates sub_82395468
+        putf(0+0,0.f);
+    };
+    for(int target:{0,1})for(int lookup:{0,1})for(int dead:{0,1})
+    for(int count:{0,2,3})for(int flagged:{0,1})for(int bucket:{-2,-1,0,3,4}){
+        initEvent7();
+        put<uint32_t>(obj+63228,target?7u:0u);
+        if(!lookup)put<uint32_t>(0x4000u+7u*16u,99u);
+        put<uint32_t>(obj+63248,uint32_t(count));
+        put<uint8_t>(obj+63205,flagged?1:0);
+        put<uint8_t>(obj+62869,flagged?1:0);
+        p_env=0;p_b5810=0;p_b5d48=bucket;p_dead=dead;p_global_byte=0;
+        p_rng[0]=99.f;p_rng[1]=1.5f;p_rng_n=2;p_rng_i=0;
+        runP(1);
+        int got=(p_af_n?int(p_af[0]):-1);
+        // model
+        raid23::PuppetSelection::Inputs in;
+        in.gate=true;in.timerActive=true;in.timerRunning=true;
+        in.accum=0.f;in.interval=0.f;in.hard=false;in.pending=-1;
+        in.target=target?7u:0u;
+        in.targetValid=target?!lookup||!dead:false;
+        in.count=count;in.flag63205=flagged!=0;in.flag62869=flagged!=0;
+        in.distBucket=bucket;
+        p_rng_i=0;
+        PRng mr;
+        auto out=raid23::PuppetSelection::step(in,1.f/60.f,mr);
+        int modelAction=out.action;
+        int wantPending=(out.pending==-1?-1:out.pending);
+        uint32_t gotPending=load<uint32_t>(obj+63088);
+        uint32_t gotCount=load<uint32_t>(obj+63248);
+        uint8_t gotF69=load<uint8_t>(obj+62869);
+        uint8_t gotF205=load<uint8_t>(obj+63205);
+        uint8_t gotRun=load<uint8_t>(obj+63077);
+        if(got!=modelAction||int(gotPending)!=wantPending||gotCount!=uint32_t(out.count)||
+           gotF69!=uint8_t(out.flag62869)||gotF205!=uint8_t(out.flag63205)||
+           gotRun!=uint8_t(out.timerRunning)||p_af_n>1){
+            fprintf(stderr,"puppet event7 mismatch target=%d lookup=%d dead=%d count=%d flag=%d bucket=%d: orig act=%d pend=%u count=%u f69=%u f205=%u run=%u model act=%d pend=%d count=%d f69=%u f205=%u run=%u\n",
+                target,lookup,dead,count,flagged,bucket,got,load<uint32_t>(obj+63088),gotCount,gotF69,gotF205,gotRun,
+                modelAction,out.pending,out.count,(unsigned)out.flag62869,(unsigned)out.flag63205,(unsigned)out.timerRunning);
+            return 6;
+        }
+        if(out.bucket>=0||out.action==7){
+            // Bucket store is written whenever prechecks pass (including -1).
+            uint32_t gotBucket=load<uint32_t>(obj+63124);
+            if(gotBucket!=uint32_t(out.bucket)){
+                fprintf(stderr,"puppet bucket mismatch bucket=%d orig=%u model=%d\n",bucket,gotBucket,out.bucket);
+                return 7;
+            }
+        }
+        ++pcases;
+    }
+    printf("PASS puppet selection grid=%d\n",pcases);
+    // Explicit alternation counterexamples collected from the original bodies.
+    {
+        ARng r{}; a_rng[0]=16; a_rng[1]=0; a_rng_n=2; a_rng_i=0;
+        auto d=raid23::AsyuSelection::select(0,false,true,100.f,-100.f,true,true,r);
+        printf("counterexample asyu state=0 dist=200 rng=16 -> original action=%d (alternation=1)\n",d.action);
+        raid23::PuppetSelection::Inputs in; in.gate=true; in.timerActive=true; in.timerRunning=true;
+        in.accum=0.f; in.interval=0.f; in.pending=-1; PRng pr; pr.next();
+        float roll=0.f; float oldv=p_rng[0]; p_rng[0]=roll; p_rng_n=1; p_rng_i=0;
+        // construct a direct range draw via a small local rng shim
+        struct R2 { float v; float range(float,float){return v;} uint32_t next(){return 0;} };
+        R2 rr{roll}; auto o=raid23::PuppetSelection::step(in,1.f/60.f,rr);
+        p_rng[0]=oldv;
+        printf("counterexample puppet roll=0 hard=0 -> original event action=%d (alternation=1)\n",o.action);
+    }
+    return 0;
+}

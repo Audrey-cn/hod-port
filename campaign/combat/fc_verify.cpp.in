@@ -6,6 +6,22 @@ int main(){
         for(auto n=word();n--;){int v=getchar();assert(v>=0);constants.emplace(p++,v);}
     }
     run(sub_8BF26368);run(sub_8BF26390);run(sub_8BF263B8);
+    // DLL_FcDracula vtable 0x8BF01F30: slot 15 (offset 60) = sub_8BF10060
+    // stb r4,560(r3), slot 16 (offset 64) = sub_8BF10068 lbz r3,560(r3).
+    // Constructor sub_8BF11550 clears +560. Verify getter/setter directly.
+    for(int v:{0,1,255}){
+        setup();
+        PPCContext set{};
+        set.r3.u64=entity;set.r4.u64=uint32_t(v);
+        sub_8BF10060(set,nullptr);
+        assert(load<uint8_t>(entity+560)==uint8_t(v));
+        fc24::Driver d;d.enhanced=bool(v);
+        PPCContext get{};
+        get.r3.u64=entity;
+        sub_8BF10068(get,nullptr);
+        assert((get.r3.u64!=0)==d.enhanced);
+        assert((get.r3.u32&0xFF)==uint32_t(v));
+    }
     int transitions=0;
     auto config=[](int state,int slot,int dir,float x,float player){
         setup();

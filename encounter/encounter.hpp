@@ -9,6 +9,9 @@
 #include "legion.hpp"
 #include "ryu.hpp"
 #include "rng.hpp"
+#include "shared.hpp"
+#include "select.hpp"
+#include "actions.hpp"
 #include <algorithm>
 #include <cmath>
 #include <array>
@@ -16,22 +19,23 @@
 #include <string_view>
 namespace raid23 {
 enum class Motion {Anchor, Walk, Blink, Hover, Swoop};
-enum class Shot {Aim, Fan, Volley, Rain, Ring, Arc, Return, Fire, Maku, Fly, Ember, Husk};
+enum class Selector {Alternate,Asyu,Puppet};
 struct Pattern {
     std::string_view key;
     Motion motion;
     Shot primary,secondary;
     int interval,burst;
+    Selector selector=Selector::Alternate;
 };
 // Native rules select actions, not chapter code. The source clips supply
 // timing, origin, contact boxes, forms and vitality. Selection is approximate.
 inline constexpr Pattern patterns[]={
-    {"puppet",Motion::Anchor,Shot::Arc,Shot::Rain,64,3},
+    {"puppet",Motion::Anchor,Shot::Arc,Shot::Rain,64,3,Selector::Puppet},
     {"last",Motion::Anchor,Shot::Aim,Shot::Volley,48,3},
     {"brau",Motion::Hover,Shot::Fan,Shot::Rain,48,5},
     {"death",Motion::Swoop,Shot::Return,Shot::Ring,55,5},
     {"x1dr00",Motion::Blink,Shot::Fan,Shot::Volley,65,3},
-    {"asyu",Motion::Walk,Shot::Return,Shot::Fan,56,3},
+    {"asyu",Motion::Walk,Shot::Return,Shot::Fan,56,3,Selector::Asyu},
     {"DLL_Region",Motion::Hover,Shot::Ring,Shot::Aim,49,8},
     {"DLL_PsBeel",Motion::Anchor,Shot::Volley,Shot::Rain,58,5},
     {"DLL_FcDracula",Motion::Blink,Shot::Fan,Shot::Arc,67,3},
@@ -52,6 +56,12 @@ struct Bolt {
     fc24::Velocity velocity{};
     std::uint32_t left=0,flags=0;
     int route=0,waypoint=0;
+    // Ryukotsu enemy submission descriptor (sub_8BF17128 60-byte record):
+    // original type id, flags word and parameter/anim track.
+    bool ryu=false;
+    int originalType=0,originalAnim=0;
+    std::uint32_t originalFlags=0;
+    float originalParam=0;
     bool dlc()const{return kind==Shot::Fire||kind==Shot::Maku;}
     void advance(){
         ++age;
@@ -73,7 +83,19 @@ struct Bolt {
 enum class State {Dormant,Waiting,Casting,Recover,Transform,Dying,Defeated};
 struct Encounter {
     int stage=0,room=0,dir=1,hp=0,maxHp=0,form=0,action=0,age=0,time=0,turn=0;
-    int nextForm=0,flash=0,deadline=0,fired=0;
+    int nextForm=0,flash=0,deadline=0,fired=0,rotation=0;
+    // Original-action execution state (R3). `action` remains the imported
+    // catalog clip index for frames/hurt boxes; selection never collapses the
+    // original action/event id into a mode.
+    int selected=0,handler=0,anim=0,castTicks=0,castTrigger=-1;
+    Shot castShot=Shot::Aim;
+    int castBurst=0;
+    SelectStream selectStream;
+    bool puppetGate=true;
+    int puppetState=0,puppetCount=0,puppetPending=-1,puppetBucket=-1;
+    bool puppetFlag62868=false,puppetFlag62869=false,puppetFlag63205=false;
+    bool puppetTimerActive=true,puppetTimerRunning=true;
+    float puppetAccum=0,puppetInterval=0;
     float x=0,y=0,baseY=0,focusX=0,focusY=0;
     topology19::Bounds arena{};
     const Pattern* rule=nullptr;
@@ -131,6 +153,8 @@ struct Encounter {
             if(fc.right-fc.left<32)throw std::invalid_argument("invalid Origins bounds");
         }
         nextForm=threshold();
+        selectStream.key=(std::uint64_t(hard)<<63)|std::uint64_t(stage);
+        if(rule->selector==Selector::Puppet)puppetInterval=rule->interval*fc24::step;
     }
     int threshold()const{
         auto* b=get(stage);
@@ -156,35 +180,63 @@ struct Encounter {
     }
     int power()const{return phasePower(stage,form);}
     void cast(const topology19::Terrain& map){
-        const auto type=(action%3==1)?rule->primary:rule->secondary;
         const auto r=target();
         float ox=r.x+r.w*.5f,oy=r.y+r.h*.55f;
-        float ax=focusX-ox,ay=focusY-oy;
-        float dist=std::max(1.f,std::sqrt(ax*ax+ay*ay));
-        int n=type==Shot::Aim?1:rule->burst;
-        float speed=type==Shot::Aim?3.4f:2.4f;
-        int i=0;
-        for(auto& b:shots)if(!b.life){
-            float offset=i-(n-1)*.5f;
-            b={ox,oy,ax*speed/dist,ay*speed/dist,0,190,type};
-            if(type==Shot::Fan||type==Shot::Return){
-                b.vx-=ay/dist*offset*.72f;b.vy+=ax/dist*offset*.72f;
-            }else if(type==Shot::Volley){
-                b.y+=offset*21.f;b.vy+=offset*.12f;
-            }else if(type==Shot::Rain){
-                b.x=std::clamp(focusX+offset*58.f,float(arena.left+6),float(arena.right-6));
-                b.y=std::max(float(arena.top+22),focusY-220);
-                while(b.y<focusY-12 && map.wall(int(b.x),int(b.y)))b.y+=1;
-                b.vx=0;b.vy=1.6f+.2f*std::abs(offset);
-            }else if(type==Shot::Arc){
-                b.vx=dir*(2.f+offset*.52f);b.vy=-2.f+offset*.35f;
-            }else if(type==Shot::Ring){
-                constexpr float v=.70710677f;
-                constexpr float dx[]={1,v,0,-v,-1,-v,0,v},dy[]={0,v,1,v,0,-v,-1,-v};
-                b.vx=dx[i%8]*speed;b.vy=dy[i%8]*speed;
-            }
-            ++fired;if(++i==n)break;
-        }
+        ShotSink::emit(shots,castShot,castBurst,ox,oy,focusX,focusY,dir,
+                       arena.left,arena.right,arena.top,
+                       [&](int x,int y){return map.wall(x,y);},fired);
+    }
+    // Shared data-driven execution entry: both asyu and puppet (and the
+    // remaining generic bosses until their selectors are recovered) run the
+    // chosen ActionDesc through this one path.
+    void startAction(const topology19::Terrain& map,const ActionDesc& d,int selectedAction,float px,float py){
+        selected=selectedAction;
+        handler=d.handler;anim=d.anim;
+        castTicks=std::max(1,d.ticks);castTrigger=d.trigger;
+        castShot=d.shot;castBurst=d.burst;
+        state=State::Casting;age=0;action=form*3+d.visual;
+        deadline=time+castTicks;signal={};
+        focusX=px;focusY=py-18;
+        if(castTrigger>=0 && signal.emit(time,castTrigger) && signal.consume(time))cast(map);
+    }
+    bool targetFound(const topology19::Terrain& map,float px,float py)const{
+        return inRoom(map,px,py);
+    }
+    bool targetSameRoom(const topology19::Terrain& map,float px,float py)const{
+        return map.room(int(px),int(py)-10)==room;
+    }
+    // Runs the original puppet sub_822AF728 model every waiting tick with real
+    // target validity, facing-independent distance bucket from sub_822B5D48,
+    // the persistent random stream and the 0.75 hp one-shot flag condition.
+    bool puppetStep(const topology19::Terrain& map,float px,float py){
+        bool found=targetFound(map,px,py);
+        bool same=targetSameRoom(map,px,py);
+        bool targetValid=found&&same;
+        PuppetSelection::Candidate slots[4];
+        slots[0]={targetValid,px,py};
+        puppetBucket=PuppetSelection::distanceBucket(x,y,slots,1);
+        if(!puppetFlag62868 && float(hp)*4.f<=float(maxHp)*3.f)puppetFlag62868=true;
+        PuppetSelection::Inputs in;
+        in.gate=puppetGate;in.force11=false;in.env=false;
+        in.state=puppetState;
+        in.flag62868=puppetFlag62868;in.flag62869=puppetFlag62869;
+        in.target=targetValid?1u:0u;in.count=puppetCount;
+        in.timerActive=puppetTimerActive;in.timerRunning=puppetTimerRunning;
+        in.accum=puppetAccum;in.interval=puppetInterval;
+        in.hard=hard;in.pending=puppetPending;in.flag63205=puppetFlag63205;
+        in.targetValid=targetValid;in.distBucket=puppetBucket;
+        auto o=PuppetSelection::step(in,fc24::step,selectStream);
+        puppetAccum=o.accum;puppetInterval=o.interval;puppetPending=o.pending;
+        puppetFlag62868=o.flag62868;puppetFlag62869=o.flag62869;
+        puppetFlag63205=o.flag63205;puppetCount=o.count;
+        puppetTimerRunning=o.timerRunning;puppetBucket=o.bucket;
+        if(o.stateBefore>=0)puppetState=o.stateBefore;
+        if(o.action<0)return false;
+        const ActionDesc* d=puppetDesc(o.action);
+        if(!d)return false;
+        puppetState=o.action;turn=o.action;
+        startAction(map,*d,o.action,px,py);
+        return true;
     }
     void tick(const topology19::Terrain& map,float px,float py){
         if(!rule||dead()||(state!=State::Dying&&!inRoom(map,px,py)))return;
@@ -222,6 +274,10 @@ struct Encounter {
                     if(support&&!map.solid(to,*support-25)){x=float(to);y=float(*support);}
                 }
                 enter(State::Waiting,rule->interval);
+                if(rule->selector==Selector::Puppet){
+                    puppetState=0;puppetPending=-1;
+                    puppetTimerActive=true;puppetTimerRunning=true;
+                }
             }
             return;
         }
@@ -239,14 +295,35 @@ struct Encounter {
             float ny=move(y,std::clamp(py-((turn&1)?4.f:48.f),float(arena.top+80),baseY),speed);
             if(map.room(int(nx),int(ny)-12)==room&&!map.wall(int(nx),int(ny)-12)){x=nx;y=ny;}
         }
+        if(rule->selector==Selector::Puppet){
+            if(puppetStep(map,px,py))return;
+            return;
+        }
         if(time>=deadline){
-            int mode=1+(turn++%2);
-            int id=form*3+mode;
-            int length=duration(stage,id);
-            enter(State::Casting,std::max(1,length),mode);
-            focusX=px;focusY=py-18;
-            int at=event(stage,id);
-            if(at>=0){signal.emit(time,at);if(signal.consume(time))cast(map);}
+            if(rule->selector==Selector::Asyu){
+                bool found=targetFound(map,px,py);
+                bool same=targetSameRoom(map,px,py);
+                bool inFront=AsyuSelection::facesTarget(float(dir),x,px);
+                bool targetFront=found&&AsyuSelection::facesTarget(float(dir),x,px);
+                auto d=AsyuSelection::select(turn,found,same,x,px,inFront,targetFront,selectStream);
+                turn=d.action;
+                int hid=AsyuSelection::handlerId(d.queued);
+                const ActionDesc* desc=asyuDescForHandler(hid);
+                if(!desc){
+                    // Unknown handler: preserve a valid descriptor through the
+                    // same executor instead of a chapter branch.
+                    ActionDesc fallback{0,hid,0,std::max(1,duration(stage,form*3+1)),
+                                        Timeline::trigger(stage,form*3+1),1,rule->primary,rule->burst};
+                    startAction(map,fallback,d.action,px,py);
+                }else startAction(map,*desc,d.action,px,py);
+            }else{
+                int mode=MoveScheduler::nextMode(rotation);
+                int id=form*3+mode;
+                turn=id;
+                ActionDesc d{id,id,0,Timeline::ticks(stage,id),Timeline::trigger(stage,id),
+                             mode,mode==1?rule->primary:rule->secondary,rule->burst};
+                startAction(map,d,id,px,py);
+            }
         }
     }
     bool damage(Rect r,int value,int slot,int swing){
@@ -290,10 +367,23 @@ struct Encounter {
             d.add(b.life);if(!b.life)continue;
             d.add(b.age);d.add(int(b.kind));d.real(b.x);d.real(b.y);d.real(b.vx);d.real(b.vy);
             if(b.kind==Shot::Fly){d.add(b.route);d.add(b.waypoint);}
+            if(b.ryu){
+                for(int v:{int(b.ryu),b.originalType,b.originalAnim,int(b.originalFlags)})d.add(v);
+                d.real(b.originalParam);
+            }
             if(b.dlc()){
                 d.add(b.left);d.add(b.flags);
                 for(float v:{b.velocity.u,b.velocity.v,b.velocity.cap,b.velocity.scale,b.velocity.elapsed})d.real(v);
             }
+        }
+        // R3 selection/executor state (persistent stream + original actions).
+        for(int v:{selected,handler,anim,castTicks,castTrigger,int(castShot),castBurst,
+                   int(selectStream.ordinal),rotation})d.add(v);
+        if(rule&&rule->selector==Selector::Puppet){
+            for(int v:{puppetState,puppetCount,puppetPending,puppetBucket,int(puppetFlag62868),
+                       int(puppetFlag62869),int(puppetFlag63205),int(puppetTimerActive),
+                       int(puppetTimerRunning),int(puppetGate)})d.add(v);
+            for(float v:{puppetAccum,puppetInterval})d.real(v);
         }
     }
 };

@@ -168,8 +168,10 @@ struct Driver {
     int left=0,right=0,clock=0,phase=0,chain=0;
     float vx=0,vy=0;
     std::uint32_t draws=0;
-    // +560 is read by vtable[64]. Its constructor clears it. Don't map
-    // a nonzero value to a difficulty until the writer has been traced.
+    // Traced in local DLL_FcDracula: vtable 0x8BF01F30 slot 16 (offset 64)
+    // is sub_8BF10068 (lbz r3,560(r3)); slot 15 (offset 60) is sub_8BF10060
+    // (stb r4,560(r3)); constructor sub_8BF11550 clears +560.
+    // The engine-side caller of the setter is still untraced.
     bool enhanced=false;
     template<class D> void capture(D& d)const{
         for(int i:{left,right,clock,phase,chain,int(draws),int(enhanced),ai.state,ai.slot,

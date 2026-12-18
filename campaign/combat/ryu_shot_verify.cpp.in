@@ -1,0 +1,51 @@
+#include "ryu.hpp"
+#include "probe.hpp"
+namespace {
+int destroyed=0,tail=0;
+void callback(PPCContext& c,unsigned code){
+    if(code==412u){++destroyed;return;}
+    if(code==72u){++tail;return;}
+    fprintf(stderr,"unexpected indirect %u\n",code);std::abort();
+}
+}
+#undef REX_CALL_INDIRECT_FUNC
+#define REX_CALL_INDIRECT_FUNC(v) callback(ctx,v)
+#undef REX_FUNC_PROLOGUE
+#define REX_FUNC_PROLOGUE()
+/* LOCAL_FUNCTIONS */
+#include "probe_setup.hpp"
+int main(){
+    int cases=0;
+    auto reset=[&](){
+        mem.fill(0);
+        destroyed=tail=0;
+        put<uint32_t>(entity,0x8000u);
+        put<uint32_t>(0x8000u+412u,412u);
+        put<uint32_t>(0x8000u+72u,72u);
+    };
+    auto call=[&](void(*fn)(PPCContext&,uint8_t*),int type,int aux){
+        reset();
+        put<uint32_t>(entity+796,uint32_t(type));
+        put<uint32_t>(entity+804,uint32_t(aux));
+        PPCContext ctx{};ctx.r1.u64=0xfe00;ctx.r3.u64=entity;
+        fn(ctx,nullptr);
+    };
+    for(int type=0;type<=8;++type){
+        call(sub_85412310,type,0);
+        assert((destroyed==1)!=raid23::RyuShotRules::aliveSlot14(type));
+        ++cases;
+        call(sub_854122B0,type,0);
+        assert((destroyed==1)!=raid23::RyuShotRules::aliveSlot17(type));
+        ++cases;
+        call(sub_854122A0,type,0);
+        assert(tail==1 && destroyed==0);
+        ++cases;
+        for(int aux:{0,1,2}){
+            call(sub_85412230,type,aux);
+            assert((destroyed==1)!=raid23::RyuShotRules::aliveSlot18(type,aux));
+            ++cases;
+        }
+    }
+    printf("PASS Ryukotsu shot lifecycle cases=%d\n",cases);
+    return 0;
+}
