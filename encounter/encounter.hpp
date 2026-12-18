@@ -19,7 +19,7 @@
 #include <string_view>
 namespace raid23 {
 enum class Motion {Anchor, Walk, Blink, Hover, Swoop};
-enum class Selector {Alternate,Asyu,Puppet,Last};
+enum class Selector {Alternate,Asyu,Puppet,Last,Death,Brau};
 struct Pattern {
     std::string_view key;
     Motion motion;
@@ -32,8 +32,8 @@ struct Pattern {
 inline constexpr Pattern patterns[]={
     {"puppet",Motion::Anchor,Shot::Arc,Shot::Rain,64,3,Selector::Puppet},
     {"last",Motion::Anchor,Shot::Aim,Shot::Volley,48,3,Selector::Last},
-    {"brau",Motion::Hover,Shot::Fan,Shot::Rain,48,5},
-    {"death",Motion::Swoop,Shot::Return,Shot::Ring,55,5},
+    {"brau",Motion::Hover,Shot::Fan,Shot::Rain,48,5,Selector::Brau},
+    {"death",Motion::Swoop,Shot::Return,Shot::Ring,55,5,Selector::Death},
     {"x1dr00",Motion::Blink,Shot::Fan,Shot::Volley,65,3},
     {"asyu",Motion::Walk,Shot::Return,Shot::Fan,56,3,Selector::Asyu},
     {"DLL_Region",Motion::Hover,Shot::Ring,Shot::Aim,49,8},
@@ -101,6 +101,10 @@ struct Encounter {
     float puppetAccum=0,puppetInterval=0;
     // R5 last AI persistent state (sub_822A67D0 flags/counters).
     LastSelection::State lastState{};
+    // R6 death AI persistent state (sub_822BC260 timer/queue).
+    DeathSelection::State deathState{};
+    // R6 brau pattern state (sub_8226AD30 phases).
+    BrauSelection::State brauState{};
     float x=0,y=0,baseY=0,focusX=0,focusY=0;
     topology19::Bounds arena{};
     const Pattern* rule=nullptr;
@@ -255,6 +259,47 @@ struct Encounter {
         startAction(map,*d,o.action,px,py);
         return true;
     }
+    // Original death state-1 decision (sub_822BC260): 1 s decision timer,
+    // persistent shuffled 0..5 queue, RNG gate and geometry checks. Selected
+    // state 4..9 runs through the shared startAction executor.
+    bool deathStep(const topology19::Terrain& map,float px,float py){
+        DeathSelection::Inputs in;
+        in.bx=x;in.by=y;in.tx=px;in.ty=py;
+        in.b64244=false;in.active=true;in.gate=true;
+        in.targetMatch=targetSameRoom(map,px,py);
+        in.fast=false;in.hp=float(hp);in.maxHp=float(maxHp);
+        in.bbb88=py;
+        auto o=DeathSelection::step(deathState,in,fc24::step,selectStream);
+        if(!o.selected)return false;
+        const ActionDesc* d=deathDescForState(o.state);
+        if(!d){
+            deadline=time+std::max(1,rule->interval);
+            return false;
+        }
+        turn=o.state;
+        startAction(map,*d,o.state,px,py);
+        return true;
+    }
+    // Original brau phase dispatcher (sub_8226AD30 / sub_82269360): phase0
+    // enters state 3, phase1 rolls the 0..2 pattern and 20-entry table,
+    // phase2 rolls intRange(0,2) for the next animation state. Selected
+    // patterns run through the shared startAction executor.
+    bool brauStep(const topology19::Terrain& map,float px,float py){
+        int before=brauState.phase;
+        BrauSelection::Inputs in;
+        in.byte62384=false;
+        auto o=BrauSelection::step(brauState,in,selectStream);
+        if(o.selected){
+            const ActionDesc* d=brauDescForPattern(o.pattern);
+            if(!d){deadline=time+std::max(1,rule->interval);return false;}
+            turn=o.pattern;
+            startAction(map,*d,o.pattern,px,py);
+            return true;
+        }
+        if(before==2)deadline=time+std::max(1,rule->interval);
+        else deadline=time+1;
+        return false;
+    }
     void tick(const topology19::Terrain& map,float px,float py){
         if(!rule||dead()||(state!=State::Dying&&!inRoom(map,px,py)))return;
         if(state==State::Dormant){
@@ -299,6 +344,12 @@ struct Encounter {
             }
             return;
         }
+        if(rule->selector==Selector::Death){
+            if(deathStep(map,px,py))return;
+        }
+        if(rule->selector==Selector::Brau && time>=deadline){
+            if(brauStep(map,px,py))return;
+        }
         dir=px>x?1:px<x?-1:dir;
         auto motion=rule->motion;
         if(motion==Motion::Blink&&form>0)motion=Motion::Walk;
@@ -317,6 +368,8 @@ struct Encounter {
             if(puppetStep(map,px,py))return;
             return;
         }
+        if(rule->selector==Selector::Death)return;
+        if(rule->selector==Selector::Brau)return;
         if(time>=deadline){
             if(rule->selector==Selector::Asyu){
                 bool found=targetFound(map,px,py);
@@ -428,6 +481,15 @@ struct Encounter {
             for(int v:{int(lastState.f25),int(lastState.f26),int(lastState.f27),
                        int(lastState.f30),int(lastState.f31),int(lastState.f730),
                        lastState.c48,lastState.c52,lastState.c56})d.add(v);
+        }
+        if(rule&&rule->selector==Selector::Death){
+            d.add(deathState.qidx);d.real(deathState.timer);
+            for(auto q:deathState.queue)d.add(int(q));
+        }
+        if(rule&&rule->selector==Selector::Brau){
+            for(int v:{brauState.phase,brauState.pattern,brauState.animState})d.add(v);
+            for(int v:brauState.table)d.add(v);
+            d.real(brauState.timer);
         }
     }
 };

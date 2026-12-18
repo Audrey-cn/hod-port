@@ -97,13 +97,51 @@ inline constexpr ActionDesc lastActions[]={
     {9,9,6, duration(2,2),event(2,2),2,Shot::Volley,15},
     {10,10,21,duration(2,1),event(2,1),1,Shot::Fan,15},
     {11,11,6,duration(2,2),event(2,2),2,Shot::Volley,15},
-    {14,14,21,duration(2,1),event(2,1),1,Shot::Aim,1},
-    {15,15,6,duration(2,2),event(2,2),2,Shot::Aim,1},
-    {16,16,21,duration(2,1),event(2,1),1,Shot::Aim,1},
+    // States 14/15/16 handlers (A4AC0/A4CD8/A4F48) have no sub_822A7F40
+    // call: R5's single Aim shot was an unsupported inference. Keep the
+    // action cycle/native hit clip but emit no projectile (burst 0).
+    {14,14,21,duration(2,1),event(2,1),1,Shot::Return,0},
+    {15,15,6, duration(2,2),event(2,2),2,Shot::Return,0},
+    {16,16,21,duration(2,1),event(2,1),1,Shot::Return,0},
     {17,17,6,duration(2,2),event(2,2),2,Shot::Fan,15},
 };
 inline const ActionDesc* lastDescForState(int state){
     for(const auto& d:lastActions)if(d.action==state)return &d;
     return nullptr;
 }
+// death: attack states selected by DeathSelection (sub_822BC260 queue values
+// 0..5 -> states 4..9). Each state runs the original handler's OPD sequence
+// chain; ticks is the sum of the p_death.opd sequence totals, anim is the
+// first body sequence id. `visual` selects an imported raid clip only for
+// the shared hurt/hit-frame rendering; trigger uses that clip's native hit
+// window. Projectile kind/burst currently reuse the legacy death table until
+// the BA608/C6498 emission chain is fully ported.
+inline constexpr ActionDesc deathActions[]={
+    {4,4, 2, 48,16,1,Shot::Return,5},  // seq2(15)+3(7)+5(2)+6(2)+7(22)
+    {5,5,10,125,12,2,Shot::Ring,5},    // seq10(32)+29(32)+11(40)+0(21)
+    {6,6,14, 99,16,1,Shot::Return,5},  // seq15(1)+14(24)+13(42)+12(32)
+    {7,7,18,112,12,2,Shot::Ring,5},    // seq18(24)+20(24)+19(1)+16(24)+2(15)+16(24)
+    {8,8,21,180,16,1,Shot::Return,5},  // seq2(15)+0(21)+21(24)+22(24)+23(32)+24(32)+26(32)
+    {9,9, 1,121,12,2,Shot::Ring,5},    // seq0(21)+1(30)+2(15)+1(30)+4(25)
+};
+inline const ActionDesc* deathDescForState(int state){
+    for(const auto& d:deathActions)if(d.action==state)return &d;
+    return nullptr;
+}
+
+// brau: 3-way pattern chosen by BrauSelection phase 1
+// (sub_8226AD30/sub_82269360 intRange(0,1000)%3). Each pattern maps to an
+// original brau OPD sequence time; visual uses the imported raid clips 1/2
+// for native hurt/hit frames. Projectile kind/burst reuse the brau table
+// until B498 effect submission is ported.
+inline constexpr ActionDesc brauActions[]={
+    {0,0,21,61,20,1,Shot::Fan,5},   // pattern0 state4, seq21(61)
+    {1,1,22,84,37,2,Shot::Rain,5},  // pattern1 state5, seq22(84)
+    {2,2,23,74,37,2,Shot::Fan,5},   // pattern2 state6, seq23(74)
+};
+inline const ActionDesc* brauDescForPattern(int pattern){
+    for(const auto& d:brauActions)if(d.action==pattern)return &d;
+    return nullptr;
+}
+
 }

@@ -1,0 +1,153 @@
+#include "probe.hpp"
+#include "select.hpp"
+#include <simde/x86/sse2.h>
+#include <vector>
+#include <cstring>
+#include <bit>
+#include <array>
+#define REX_LOAD_VECTOR(a) load_vec(a)
+#define REX_STORE_VECTOR(a,v) store_vec(a,v)
+namespace {
+constexpr uint32_t obj=0x100;
+inline simde__m128i load_vec(uint32_t a){
+    alignas(16) uint8_t t[16]; for(int i=0;i<16;++i)t[i]=load<uint8_t>(a+i);
+    return simde_mm_load_si128((simde__m128i*)t);
+}
+inline void store_vec(uint32_t a,simde__m128i v){
+    alignas(16) uint8_t t[16]; simde_mm_store_si128((simde__m128i*)t,v);
+    for(int i=0;i<16;++i)put<uint8_t>(a+i,t[i]);
+}
+const uint8_t VectorMaskL[16]={0x0F,0x0E,0x0D,0x0C,0x0B,0x0A,0x09,0x08,0x07,0x06,0x05,0x04,0x03,0x02,0x01,0x00};
+void __savegprlr_25(PPCContext&,uint8_t*){}
+void __restgprlr_25(PPCContext&,uint8_t*){}
+void __savegprlr_26(PPCContext&,uint8_t*){}
+void __restgprlr_26(PPCContext&,uint8_t*){}
+void ppc_trap(PPCContext&,uint8_t*,int){fprintf(stderr,"TRAP\n");std::abort();}
+int g_vals[64]; int g_n=0,g_i=0;
+std::vector<int> g_bounds;
+int g_gate=0;
+void sub_8243F6D0(PPCContext& c,uint8_t*){c.r3.u64=g_gate;}
+void sub_82441B00(PPCContext& c,uint8_t*){c.r3.u64=1;}
+void sub_82441F48(PPCContext& c,uint8_t*){c.r3.u64=1;}
+void sub_825C08C8(PPCContext& c,uint8_t*){
+    g_bounds.push_back(c.r4.s32);
+    c.r3.s64=(g_i<g_n?g_vals[g_i++]:0);
+}
+void sub_8243F648(PPCContext& c,uint8_t*){set(c.r3.u32,0);set(c.r3.u32+4,0);}
+void sub_82440E68(PPCContext& c,uint8_t*){c.r3.u64=0;}
+void sub_82440F20(PPCContext& c,uint8_t*){c.f1.f64=1.0;}
+void sub_82441518(PPCContext&,uint8_t*){}
+void sub_825C07C8(PPCContext&,uint8_t*){}
+void sub_825C09A8(PPCContext& c,uint8_t*){c.r3.u64=0x7000;}
+void sub_822400E0(PPCContext& c,uint8_t*){set(c.r3.u32,0.f);set(c.r3.u32+4,0.f);c.r3.u64=c.r3.u64;}
+void sub_82270BE0(PPCContext& c,uint8_t*){c.r3.u64=0;}
+uint32_t next_rng(){return g_i<g_n?uint32_t(g_vals[g_i++]):0;}
+struct QueueRng {
+    int i=0;
+    std::vector<int> bounds;
+    int intRange(int lo,int hi){
+        bounds.push_back(hi);
+        return i<g_n?g_vals[i++]:0;
+    }
+};
+}
+#undef REX_CALL_INDIRECT_FUNC
+#define REX_CALL_INDIRECT_FUNC(v) do{ if((v)==0x8888) ctx.r3.u64=next_rng(); else { fprintf(stderr,"INDIRECT %#x\n",(unsigned)(v)); std::abort(); } }while(0)
+#undef REX_FUNC_PROLOGUE
+#define REX_FUNC_PROLOGUE()
+void sub_82269360(PPCContext&,uint8_t*);
+void sub_8226AD30(PPCContext&,uint8_t*);
+/* BRAU_FUNCS */
+#include "probe_setup.hpp"
+static void loadImage(){
+    FILE* f=fopen(TU2_IMAGE,"rb"); assert(f);
+    auto range=[&](uint32_t lo,uint32_t hi){
+        fseek(f,long(lo-0x82000000),SEEK_SET);
+        std::vector<uint8_t> b(hi-lo); assert(fread(b.data(),1,b.size(),f)==b.size());
+        for(size_t i=0;i<b.size();++i)constants.emplace(lo+i,b[i]);
+    };
+    range(0x82100000,0x82110000);
+    range(0x8291e000,0x82921000);
+    fclose(f);
+    for(int i=0;i<8;++i)constants.emplace(0x8291d918+i,0);
+}
+struct Case {
+    int phase;
+    float timer;
+    int state;
+    bool byte62384;
+    int gate;
+    int rngN;
+    int rng[40];
+};
+static bool compareCase(const Case& t,int no){
+    setup(); std::fill(mem.begin(),mem.end(),0);
+    put<uint32_t>(0x7000,0x7100); put<uint32_t>(0x7100,0x7100); put<uint32_t>(0x7100+16,0x8888);
+    put<uint32_t>(obj,0x82000000);
+    put<uint32_t>(obj+62380,0xffffffffu); // pending -1
+    put<uint32_t>(obj+62624,uint32_t(t.phase));
+    set(obj+62588,t.timer);
+    put<uint32_t>(obj+62372,uint32_t(t.state));
+    put<uint8_t>(obj+62384,t.byte62384?1:0);
+    put<uint32_t>(obj+62780,0);
+    set(obj+62580,0.f);
+    put<uint32_t>(obj+62376,0);
+    put<uint32_t>(obj+64028,0);
+    g_gate=t.gate;
+    g_n=t.rngN;g_i=0;for(int i=0;i<t.rngN;++i)g_vals[i]=t.rng[i];
+    g_bounds.clear();
+    PPCContext ctx{};ctx.r1.u64=0xfe00;ctx.r3.u64=obj;ctx.f1.f64=1.0/60.0;
+    sub_8226AD30(ctx,nullptr);
+    int o_phase=int(load<uint32_t>(obj+62624));
+    int o_pattern=int(load<uint32_t>(obj+62780));
+    int o_state=int(load<uint32_t>(obj+62372));
+    float o_timer=get(obj+62588);
+    int o_draws=g_i;
+    auto o_bounds=g_bounds;
+    int o_table[20];for(int i=0;i<20;++i)o_table[i]=int(load<uint32_t>(obj+62824+4*i));
+    raid23::BrauSelection::State s;
+    s.phase=t.phase;s.timer=t.timer;s.animState=t.state;
+    for(int i=0;i<20;++i)s.table[i]=0;
+    raid23::BrauSelection::Inputs in;
+    in.byte62384=t.byte62384;
+    QueueRng qr;
+    auto m=raid23::BrauSelection::step(s,in,qr);
+    bool tables=true;for(int i=0;i<20;++i)if(s.table[i]!=o_table[i])tables=false;
+    bool ok=(s.phase==o_phase)&&(s.pattern==o_pattern)&&(s.animState==o_state)
+        &&(std::bit_cast<uint32_t>(s.timer)==std::bit_cast<uint32_t>(o_timer))
+        &&(m.draws==o_draws)&&(qr.bounds==o_bounds)&&tables
+        &&(!m.selected||(t.byte62384?(m.pattern>=0&&m.pattern<3):m.pattern==o_state-4));
+    if(!ok){
+        fprintf(stderr,"brau mismatch case=%d phase=%d timer=%g state=%d b=%d gate=%d\n",
+            no,t.phase,t.timer,t.state,t.byte62384,t.gate);
+        fprintf(stderr," orig phase=%d pat=%d state=%d timer=%g draws=%d bounds=",o_phase,o_pattern,o_state,o_timer,o_draws);
+        for(int v:o_bounds)fprintf(stderr,"%d,",v);
+        fprintf(stderr,"\n model phase=%d pat=%d state=%d timer=%g draws=%d bounds=",s.phase,s.pattern,s.animState,s.timer,m.draws);
+        for(int v:qr.bounds)fprintf(stderr,"%d,",v);
+        fprintf(stderr," table=%d\n",tables);
+    }
+    return ok;
+}
+int main(){
+    loadImage();
+    int total=0;
+    for(int phase=0;phase<3;++phase)
+    for(int gate=0;gate<2;++gate)
+    for(int byte=0;byte<2;++byte)
+    for(int timerIdx=0;timerIdx<2;++timerIdx)
+    for(int st=0;st<4;++st)
+    for(int seed=0;seed<12;++seed){
+        Case c{};
+        c.phase=phase;c.timer=timerIdx?1.0f:0.0f;c.state=st;c.byte62384=byte;
+        c.gate=gate;
+        if(gate)continue; // model covers gate-clear branch only
+        c.rngN=40;
+        for(int i=0;i<40;++i)c.rng[i]=int((std::uint32_t(seed)*0x9e3779b1u+i*0x45d9f3bu)%1001u);
+        // phase2 may branch result==0; make some cases exercise 0,1,2.
+        if(phase==2 && seed%3==0)c.rng[0]=0;
+        if(phase==2 && seed%3==1)c.rng[0]=1;
+        if(!compareCase(c,total++))return 1;
+    }
+    // Phase1 with 20-entry table must consume 21 bounds (0,1000 x20 then ...).
+    printf("PASS brau selection grid=%d\n",total);
+}
