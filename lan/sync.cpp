@@ -45,8 +45,12 @@ int main(int argc,char** argv)try{
     int stallAt=std::atoi(argv[6]);
     bool late=std::getenv("SYNC_LATE")!=nullptr;
     bool tickTrace=std::getenv("SYNC_TICK_TRACE")!=nullptr;
-    int burstCap=6;
+    // R4 display-budgeted catch-up: always allow the verified 6-sample
+    // catch-up, and up to 12 when the extra steps fit inside 8 ms of this
+    // display frame. Still exactly one logical sample per simulation tick.
+    int burstCap=12;
     if(const char* v=std::getenv("SYNC_BURST"))burstCap=std::max(1,std::atoi(v));
+    constexpr uint64_t burstBudgetUs=8000;
     std::array<int,6> seatHz{};seatHz.fill(60);
     int skewSeat=-1,skewAt=-1,skewMs=0;
     if(const char* v=std::getenv("SYNC_HZ")){
@@ -123,10 +127,26 @@ int main(int argc,char** argv)try{
             if(!pace.push(native19::unpack(down,edge)))throw std::runtime_error("pace rejected");
             sampled.push_back(Clock::now());
         }else ++overloadFrames;
+        auto frameStart=Clock::now();
+        uint64_t awaitSpentUs=0;
         for(int burst=0;burst<burstCap&&!pace.samples.empty();++burst){
+            if(burst>=6&&usBetween(frameStart,Clock::now())>=burstBudgetUs)break;
             auto before=pace.samples.size();
             auto t0=Clock::now();
-            if(!pace.advance(room)){
+            bool advanced=false;
+            for(int attempt=0;attempt<2;++attempt){
+                if(pace.advance(room)){advanced=true;break;}
+                auto elapsed=usBetween(frameStart,Clock::now());
+                if(attempt==0&&awaitSpentUs<2500&&elapsed<burstBudgetUs&&!overloadActive&&pace.samples.size()>=3&&pace.samples.size()<=32){
+                    auto budget=std::min<uint64_t>({1500,burstBudgetUs-elapsed,2500-awaitSpentUs});
+                    auto w0=Clock::now();
+                    bool ready=room.awaitInput(uint32_t(budget));
+                    awaitSpentUs+=usBetween(w0,Clock::now());
+                    if(ready)continue;
+                }
+                break;
+            }
+            if(!advanced){
                 // The first queued sample was not consumed. Its edge is kept
                 // once; retry happens on the next display slot.
                 if(!blocked){blocked=true;blockedStart=t0;}

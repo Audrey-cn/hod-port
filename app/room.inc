@@ -14,11 +14,16 @@ int64_t roomOverloadStart=0;
 uint64_t roomOverloadNs=0;
 uint32_t roomOverloadEvents=0,roomOverloadFrames=0,roomPendingMax=0;
 bool roomOverloadActive=false;
+bool recovering19=false,roomRecoverApplied19=false;
 std::string roomSaveKey19,roomSavePayload19;
+std::string settlementKey19(const lan24::SettlementRecord& r){
+    return std::to_string(r.session)+"/"+std::to_string(r.digest)+"/"+
+           std::to_string(r.ticks)+"/"+std::to_string(r.stage);
+}
 void resetRoomInput(){
     pendingRoom.clear();pendingDownRoom=0;roomOverloadStart=0;roomOverloadNs=0;
     roomOverloadEvents=roomOverloadFrames=roomPendingMax=0;roomOverloadActive=false;
-    roomSaveKey19.clear();roomSavePayload19.clear();
+    roomSaveKey19.clear();roomSavePayload19.clear();roomRecoverApplied19=false;
 }
 void announce(JNIEnv* j,jobject self,Phase state,const std::string& text={}){
     int seats=lobby.connected();
@@ -61,21 +66,19 @@ int saveRoom(JNIEnv* j,jobject self,const Play& p){
     // call cannot merge the same earned pouch twice; a new room clears it.
     auto cls=j->GetObjectClass(self);
     auto readPouch=j->GetMethodID(cls,"readPouch","(ZZ)Ljava/lang/String;");
-    auto record=j->GetMethodID(cls,"recordClear","(IIIIZZLjava/lang/String;)I");
+    auto record=j->GetMethodID(cls,"recordClearKey","(IIIIZZLjava/lang/String;Ljava/lang/String;)I");
     std::string key=std::to_string(p.stageIndex)+"/"+std::to_string(int(p.hard))+"/"+
                     std::to_string(p.ticks)+"/"+std::to_string(p.completion.awards[0])+"/"+
                     std::to_string(lobby.slot())+"/"+std::to_string(int(validating));
     std::string encoded;
     bool retried=key==roomSaveKey19&&!roomSavePayload19.empty();
-    if(!retried){
-        // Verify the barrier before touching inventory. Only acknowledge the
-        // journal after Java has persisted the merged pouch and read it back.
-        lan24::SettlementRecord pending;
-        if(!lobby.settlement(pending)||pending.state!=lan24::SettlementRecord::Committed){
-            LOG("room commit duplicate_or_uncommitted slot=%d stage=%d tick=%d",lobby.slot(),p.stageIndex+1,p.ticks);
-            j->DeleteLocalRef(cls);return -1;
-        }
+    lan24::SettlementRecord pending;
+    bool hasPending=lobby.settlement(pending);
+    if(!retried&&(!hasPending||pending.state!=lan24::SettlementRecord::Committed)){
+        LOG("room commit duplicate_or_uncommitted slot=%d stage=%d tick=%d",lobby.slot(),p.stageIndex+1,p.ticks);
+        j->DeleteLocalRef(cls);return -1;
     }
+    std::string settleKey=hasPending?settlementKey19(pending):"";
     if(retried) encoded=roomSavePayload19;
     else{
         auto data=(jstring)j->CallObjectMethod(self,readPouch,jboolean(validating),jboolean(p.hard));
@@ -90,10 +93,11 @@ int saveRoom(JNIEnv* j,jobject self,const Play& p){
         roomSaveKey19=key;roomSavePayload19=encoded;
     }
     auto saved=j->NewStringUTF(encoded.c_str());
-    if(!saved)return -1;
+    auto jkey=j->NewStringUTF(settleKey.c_str());
+    if(!saved||!jkey)return -1;
     int best=j->CallIntMethod(self,record,p.ticks,p.score,p.props.opened,jint(p.bag.mask()),
-                              jboolean(validating),jboolean(p.hard),saved);
-    j->DeleteLocalRef(saved);
+                              jboolean(validating),jboolean(p.hard),jkey,saved);
+    j->DeleteLocalRef(jkey);j->DeleteLocalRef(saved);
     auto persisted=(jstring)j->CallObjectMethod(self,readPouch,jboolean(validating),jboolean(p.hard));
     if(!persisted)return -1;
     auto text=j->GetStringUTFChars(persisted,nullptr);
@@ -110,6 +114,48 @@ int saveRoom(JNIEnv* j,jobject self,const Play& p){
         lobby.slot(),p.stageIndex+1,p.ticks,p.completion.awards[0],best,int(retried),ledgerState);
     return best>0?best:-1;
 }
+int saveRecovered(JNIEnv* j,jobject self){
+    auto cls=j->GetObjectClass(self);
+    auto readPouch=j->GetMethodID(cls,"readPouch","(ZZ)Ljava/lang/String;");
+    auto recorded=j->GetMethodID(cls,"recordRecovered","(IIIIIZZLjava/lang/String;Ljava/lang/String;)I");
+    lan24::SettlementRecord rec;
+    if(!recorded||!lobby.settlement(rec)||rec.state!=lan24::SettlementRecord::Committed){
+        LOG("room recover uncommitted slot=%d",lobby.slot());
+        j->DeleteLocalRef(cls);return -1;
+    }
+    p21::Pouch stored,earned;
+    auto data=(jstring)j->CallObjectMethod(self,readPouch,jboolean(validating),jboolean(rec.hard));
+    bool ok=data&&!j->ExceptionCheck();
+    std::string raw;
+    if(ok){auto text=j->GetStringUTFChars(data,nullptr);ok=text!=nullptr;if(ok)raw=text;if(text)j->ReleaseStringUTFChars(data,text);}
+    if(data)j->DeleteLocalRef(data);
+    if(!ok||!stored.decode(raw)||!earned.decode(rec.earned)){
+        LOG("room recover inventory decode failed slot=%d",lobby.slot());
+        j->DeleteLocalRef(cls);return -1;
+    }
+    auto encoded=lan24::merged(stored,earned).encode();
+    auto key=settlementKey19(rec);
+    auto saved=j->NewStringUTF(encoded.c_str());
+    auto jkey=j->NewStringUTF(key.c_str());
+    if(!saved||!jkey){if(saved)j->DeleteLocalRef(saved);if(jkey)j->DeleteLocalRef(jkey);j->DeleteLocalRef(cls);return -1;}
+    int best=j->CallIntMethod(self,recorded,rec.stage,rec.ticks,rec.score,rec.opened,jint(rec.lootMask),
+                              jboolean(validating),jboolean(rec.hard),jkey,saved);
+    j->DeleteLocalRef(jkey);j->DeleteLocalRef(saved);
+    if(best<=0||j->ExceptionCheck()){
+        LOG("room recover inventory save failed slot=%d",lobby.slot());
+        j->DeleteLocalRef(cls);return -1;
+    }
+    if(!lobby.applySettlementReward()){
+        LOG("room recover journal acknowledgement failed slot=%d",lobby.slot());
+        j->DeleteLocalRef(cls);return -1;
+    }
+    lan24::SettlementRecord sr;
+    const char* ledgerState=lobby.settlement(sr)?lan24::settlementStateName(uint8_t(sr.state)):"none";
+    LOG("room recover slot=%d stage=%d tick=%d reward=%d saved=%d settle=%s",
+        lobby.slot(),rec.stage+1,rec.ticks,rec.awards[rec.seat],best,ledgerState);
+    j->DeleteLocalRef(cls);
+    return best;
+}
 void renderSetup(JNIEnv* j,jobject self){
     screen.reset();
     if(online&&usingRoomTextures&&lobby.game()){
@@ -119,7 +165,7 @@ void renderSetup(JNIEnv* j,jobject self){
 }
 void leave(JNIEnv* j,jobject self){
     if(!online)return;
-    lobby.stop();online=false;
+    lobby.stop();online=false;recovering19=false;roomRecoverApplied19=false;
     if(usingRoomTextures&&game){
         usingRoomTextures=false;
         roomSlot(j,self,false,game->stageIndex,game->gear);
@@ -134,6 +180,20 @@ int paintRoom(JNIEnv* j,jobject self,int w,int h,int64_t now,int buttons,uint64_
         announce(j,self,state,lobby.reason());leave(j,self);return -1;
     }
     announce(j,self,state);
+    if(state==Phase::Recovering)return 0;
+    if(recovering19){
+        if(state==Phase::Cleared){
+            if(!roomRecoverApplied19){
+                int best=saveRecovered(j,self);
+                roomRecoverApplied19=true;
+                LOG("room recover result slot=%d saved=%d",lobby.slot(),best);
+            }
+            announce(j,self,state);
+            leave(j,self);
+            return -1;
+        }
+        return 0;
+    }
     if(state==Phase::Loading){
         std::string key=world22::worlds[lobby.stage()].key;
         if(lobby.load(read(assets,key+(lobby.hard()?"_set_hard.dat":"_set.dat")),read(assets,key+"_hit.hit2"),true)){
@@ -237,12 +297,28 @@ int paintRoom(JNIEnv* j,jobject self,int w,int h,int64_t now,int buttons,uint64_
         // callback during catch-up/recovery (still one input sample per tick).
         // A spare 90 Hz callback retires a delayed sample without a fresh tick.
         // Never predict a remote input.
-        for(int burst=0;!exiting&&burst<6&&!pace.samples.empty();burst++){
+        auto frameStartNs=nowNs();
+        int64_t awaitSpentNs=0;
+        for(int burst=0;!exiting&&burst<12&&!pace.samples.empty();burst++){
+            if(burst>=6&&nowNs()-frameStartNs>=8000000LL)break;
             if(hz>60){
                 motion.before(team.world);
                 auto& f=team.player(slot).foot;motion.hero={f.x,f.y};motion.zoom=roomZoom;
             }
-            if(!pace.advance(lobby))break;
+            bool advanced=false;
+            for(int attempt=0;attempt<2;++attempt){
+                if(pace.advance(lobby)){advanced=true;break;}
+                int64_t elapsed=nowNs()-frameStartNs;
+                if(attempt==0&&awaitSpentNs<2500000LL&&elapsed<8000000LL&&!roomOverloadActive&&pace.samples.size()>=3&&pace.samples.size()<=32){
+                    auto budget=std::min<int64_t>({1500000,8000000LL-elapsed,2500000LL-awaitSpentNs});
+                    auto w0=nowNs();
+                    bool ready=lobby.awaitInput(uint32_t(budget/1000));
+                    awaitSpentNs+=nowNs()-w0;
+                    if(ready)continue;
+                }
+                break;
+            }
+            if(!advanced)break;
             for(int i=0;i<int(team.size());++i)sounds|=team.player(i).events;
             int tick=team.world.ticks;
             if(tick%60==0)

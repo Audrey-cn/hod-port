@@ -136,6 +136,29 @@ extern "C" JNIEXPORT void JNICALL Java_dev_audrey_hod_native19_Game_joinRoom(JNI
         if(!lobby.start(std::move(cfg))){announce(j,self,Phase::Failed,lobby.reason());leave(j,self);}
     }catch(const std::exception& e){problem(j,e);}
 }
+extern "C" JNIEXPORT void JNICALL Java_dev_audrey_hod_native19_Game_recoverRoom(JNIEnv* j,jobject self,jboolean host,jstring ip,jstring code){
+    try{
+        if(online||!game||!game->paused||validating)return;
+        auto str=[&](jstring input){
+            auto chars=j->GetStringUTFChars(input,nullptr);
+            if(!chars)throw std::runtime_error("room recovery input");
+            std::string out(chars);j->ReleaseStringUTFChars(input,chars);return out;
+        };
+        lan24::Config cfg;
+        auto cls=j->GetObjectClass(self);
+        auto path=j->GetMethodID(cls,"settlementPath","()Ljava/lang/String;");
+        auto journal=(jstring)j->CallObjectMethod(self,path);
+        j->DeleteLocalRef(cls);
+        if(!journal||j->ExceptionCheck())return;
+        cfg.ledger=str(journal);
+        j->DeleteLocalRef(journal);
+        cfg.recover=true;cfg.host=host;cfg.ip=str(ip);cfg.code=str(code);
+        roomBest=0;roomZoom=game->zoom;online=true;usingRoomTextures=false;
+        recovering19=true;roomRecoverApplied19=false;
+        queue19.clear();clock19.resume();
+        if(!lobby.start(std::move(cfg))){announce(j,self,Phase::Failed,lobby.reason());leave(j,self);}
+    }catch(const std::exception& e){problem(j,e);}
+}
 extern "C" JNIEXPORT void JNICALL Java_dev_audrey_hod_native19_Game_leaveRoom(JNIEnv* j,jobject self){
     try{leave(j,self);}catch(const std::exception& e){problem(j,e);}
 }

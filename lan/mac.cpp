@@ -1,8 +1,12 @@
 // Desktop interop client. No relay, no saved credentials or loot.
 #include "pace.hpp"
 #include "settlement.hpp"
+#include "view.hpp"
 #include "../campaign/scene.hpp"
 #include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <array>
 #include <chrono>
 #include <cmath>
@@ -32,7 +36,7 @@ uint32_t usOf(Clock::time_point a,Clock::time_point b){
 volatile std::sig_atomic_t quit=0;
 void interrupt(int){quit=1;}
 const char* name(State s){
-    constexpr const char* names[]{"idle","listening","connecting","handshake","loading","ready","playing","cleared","defeated","closed","failed"};
+    constexpr const char* names[]{"idle","listening","connecting","handshake","loading","ready","playing","cleared","defeated","closed","failed","recovering"};
     return names[int(s)];
 }
 struct Keyboard {
@@ -93,6 +97,111 @@ void report(Room& room){
     }
     std::cout<<std::endl;
 }
+
+// R4 desktop real per-seat storage. LAN_STORE points at this process's own
+// private directory; clients never read another seat's files. The applied
+// completion key in clear makes crash-retry inventory merge idempotent.
+std::string storeDir;
+bool readText(const std::string& path,std::string& out){
+    std::ifstream f(path,std::ios::binary);if(!f)return false;
+    out.assign((std::istreambuf_iterator<char>(f)),std::istreambuf_iterator<char>());
+    return true;
+}
+bool writeText(const std::string& path,const std::string& text){
+    auto tmp=path+".tmp";
+    {
+        std::ofstream f(tmp,std::ios::trunc|std::ios::binary);
+        if(!f)return false;
+        f.write(text.data(),std::streamsize(text.size()));f.flush();
+        if(!f)return false;
+    }
+    return std::rename(tmp.c_str(),path.c_str())==0;
+}
+std::string clearRecord(const SettlementRecord& r){
+    return "session="+std::to_string(r.session)+"\ndigest="+std::to_string(r.digest)+
+           "\nticks="+std::to_string(r.ticks)+"\nstage="+std::to_string(r.stage)+
+           "\nmembers="+std::to_string(r.members)+"\n";
+}
+bool clearMatches(const SettlementRecord& r,SettlementRecord* parsed=nullptr){
+    if(storeDir.empty())return false;
+    std::string text;
+    if(!readText(storeDir+"/clear",text))return false;
+    SettlementRecord tmp=r;tmp.state=lan24::SettlementRecord::Applied;
+    // Parse just the identity lines written by clearRecord.
+    uint32_t session=0;uint64_t digest=0;uint32_t ticks=0;int stage=-1,members=0;
+    std::istringstream in(text);std::string line;
+    while(std::getline(in,line)){
+        auto eq=line.find('=');if(eq==std::string::npos)continue;
+        auto key=line.substr(0,eq),val=line.substr(eq+1);
+        try{
+            if(key=="session")session=uint32_t(std::stoul(val));
+            else if(key=="digest")digest=std::stoull(val);
+            else if(key=="ticks")ticks=uint32_t(std::stoul(val));
+            else if(key=="stage")stage=std::stoi(val);
+            else if(key=="members")members=std::stoi(val);
+        }catch(...){return false;}
+    }
+    tmp.session=session;tmp.digest=digest;tmp.ticks=ticks;tmp.stage=stage;tmp.members=members;
+    if(parsed)*parsed=tmp;
+    return session==r.session&&digest==r.digest&&ticks==r.ticks&&stage==r.stage&&members==r.members;
+}
+bool applyLocalReward(Room& room){
+    SettlementRecord rec;
+    if(!room.settlement(rec))return true;
+    if(rec.state==SettlementRecord::Applied)return true;
+    if(rec.state!=SettlementRecord::Committed)return false;
+    if(storeDir.empty())return room.applySettlementReward();
+    std::error_code ec;
+    std::filesystem::create_directories(storeDir,ec);
+    if(ec)return false;
+    bool already=clearMatches(rec);
+    if(!already){
+        std::string raw="P21/";
+        if(readText(storeDir+"/pouch",raw)){}
+        p21::Pouch stored,earned;
+        if(!stored.decode(raw))return false;
+        if(!earned.decode(rec.earned))return false;
+        auto encoded=lan24::merged(stored,earned).encode();
+        if(!writeText(storeDir+"/pouch",encoded))return false;
+        if(!writeText(storeDir+"/clear",clearRecord(rec)))return false;
+        std::string back;
+        if(!readText(storeDir+"/pouch",back)||back!=encoded)return false;
+        if(!clearMatches(rec))return false;
+    }else{
+        // Crash between inventory write and journal acknowledgment: verify the
+        // readback again and only acknowledge, never merge a second time.
+        std::string back;
+        if(!readText(storeDir+"/pouch",back))return false;
+        if(!clearMatches(rec))return false;
+    }
+    return room.applySettlementReward();
+}
+void printStore(const char* phase,const Room& room,int fallbackSeat){
+    SettlementRecord rec;
+    bool has=room.settlement(rec);
+    int seat=has?rec.seat:fallbackSeat;
+    std::string pouch="P21/",clear;
+    if(!storeDir.empty()){readText(storeDir+"/pouch",pouch);readText(storeDir+"/clear",clear);}
+    p21::Pouch parsed;bool valid=parsed.decode(pouch);
+    uint64_t hash=0xcbf29ce484222325ULL;
+    for(unsigned char c:pouch){hash^=c;hash*=0x100000001b3ULL;}
+    bool storeClear=has&&clearMatches(rec);
+    int award=has&&seat>=0&&seat<6?rec.awards[seat]:-1;
+    std::cout<<"store phase="<<phase<<" seat="<<seat
+             <<" ledger="<<(has?lan24::settlementStateName(uint8_t(rec.state)):"none")
+             <<" applied="<<(has&&rec.state==lan24::SettlementRecord::Applied?1:0)
+             <<" clear="<<(storeClear?1:0)
+             <<" pouch_total="<<(valid?parsed.total():-1)
+             <<" pouch_hash="<<std::hex<<hash<<std::dec
+             <<" pouch="<<pouch
+             <<" award_id="<<award<<" award_count="<<(valid?parsed.count(award):-1)
+             <<" session="<<(has?rec.session:0)
+             <<" digest="<<std::hex<<(has?rec.digest:0)<<std::dec
+             <<" stage="<<(has?rec.stage:-1)
+             <<" ticks="<<(has?rec.ticks:0)
+             <<" earned="<<(has?rec.earned:"")
+             <<std::endl;
+}
 }
 int main(int argc,char** argv)try{
     if(argc<4||(std::string_view(argv[1])!="host"&&std::string_view(argv[1])!="join")){
@@ -101,7 +210,7 @@ int main(int argc,char** argv)try{
     }
     ch1::Tape tape;
     int players=2,chapter=1,hero=0;
-    bool exercise=false,custom=false;
+    bool exercise=false,custom=false,recover=false;
     int seconds=0;
     auto number=[](const char* s,int lo,int hi){
         char* end=nullptr;long n=std::strtol(s,&end,10);
@@ -112,6 +221,7 @@ int main(int argc,char** argv)try{
         std::string_view option(argv[i]);
         if(option=="--limit"&&i+1<argc)seconds=number(argv[++i],1,7200);
         else if(option=="--exercise")exercise=true;
+        else if(option=="--recover")recover=true;
         else if(option=="--players"&&i+1<argc)players=number(argv[++i],2,6);
         else if(option=="--hero"&&i+1<argc)hero=number(argv[++i],0,11);
         else if((option=="--route"||option=="--input")&&i+1<argc){
@@ -134,6 +244,10 @@ int main(int argc,char** argv)try{
     config.stage=chapter-1;
     config.players=players;
     config.trace=std::getenv("LAN_TRACE")!=nullptr;
+    config.recover=recover;
+    if(const char* store=std::getenv("LAN_STORE"))storeDir=store;
+    if(const char* v=std::getenv("LAN_RECOVER_WINDOW_MS"))config.recoverWindowMs=uint32_t(number(v,0,600000));
+    if(const char* v=std::getenv("LAN_RECOVER_HOLD_MS"))config.recoverHoldMs=uint32_t(number(v,0,600000));
     if(const char* ledger=std::getenv("LAN_LEDGER"))config.ledger=ledger;
     if(const char* port=std::getenv("LAN_PORT"))config.port=uint16_t(number(port,1024,65535));
     if(!config.gear.reset(hero))return 2;
@@ -206,6 +320,53 @@ int main(int argc,char** argv)try{
             std::cout<<"state="<<name(state)<<" "<<room.reason()<<std::endl;
             previous=state;
         }
+        if(config.recover){
+            auto label=std::getenv("LAN_STORE_LABEL");
+            const char* phase=label?label:"recovery";
+            if(state==State::Recovering||state==State::Connecting||state==State::Ready||state==State::Playing){
+                SettlementRecord sr;
+                if(room.settlement(sr)&&sr.state==SettlementRecord::Committed){
+                    if(!applyLocalReward(room)){
+                        std::cout<<"state=failed recover_result=failed reason=存入本席背包失败"
+                                 <<" recovered="<<room.recovered()<<" duplicates="<<room.recoveryDuplicates()
+                                 <<" rejected="<<room.recoveryRejected()<<std::endl;
+                        printStore(phase,room,room.slot());
+                        return 1;
+                    }
+                }
+                std::this_thread::sleep_for(1ms);
+                continue;
+            }
+            if(state==State::Cleared){
+                SettlementRecord sr;
+                bool wasApplied=room.settlement(sr)&&sr.state==SettlementRecord::Applied;
+                if(!applyLocalReward(room)){
+                    std::cout<<"state=failed recover_result=failed reason=存入本席背包失败"
+                             <<" recovered="<<room.recovered()<<" duplicates="<<room.recoveryDuplicates()
+                             <<" rejected="<<room.recoveryRejected()<<std::endl;
+                    printStore(phase,room,room.slot());
+                    return 1;
+                }
+                bool nowApplied=room.settlement(sr)&&sr.state==SettlementRecord::Applied;
+                std::cout<<"state=cleared recover_applied_now="<<((!wasApplied&&nowApplied)?1:0)
+                         <<" already="<<(wasApplied?1:0)
+                         <<" recovered="<<room.recovered()
+                         <<" duplicates="<<room.recoveryDuplicates()
+                         <<" rejected="<<room.recoveryRejected()<<std::endl;
+                printStore(phase,room,room.slot());
+                return 0;
+            }
+            if(state==State::Failed||state==State::Closed){
+                std::cout<<"state="<<name(state)<<" recover_result=failed reason="<<room.reason()
+                         <<" recovered="<<room.recovered()
+                         <<" duplicates="<<room.recoveryDuplicates()
+                         <<" rejected="<<room.recoveryRejected()<<std::endl;
+                printStore(phase,room,room.slot());
+                return 1;
+            }
+            std::this_thread::sleep_for(1ms);
+            continue;
+        }
         if(state==State::Playing){
             auto loopNow=Clock::now();
             if(!timed){timed=true;beginClock=loopNow;lastLoop=loopNow;next=loopNow;}
@@ -233,9 +394,25 @@ int main(int argc,char** argv)try{
                 sampledTimes.push_back(Clock::now());
                 if(room.game()->world.ticks<60)firstDebt=pace.peak;
             }else ++overloadFrames;
-            for(int burst=0;burst<6&&!pace.samples.empty();++burst){
+            auto frameStart=Clock::now();
+            uint32_t awaitSpentUs=0;
+            for(int burst=0;burst<12&&!pace.samples.empty();++burst){
+                if(burst>=6&&usOf(frameStart,Clock::now())>=8000u)break;
                 auto before=pace.samples.size();
-                if(!pace.advance(room))break;
+                bool advanced=false;
+                for(int attempt=0;attempt<2;++attempt){
+                    if(pace.advance(room)){advanced=true;break;}
+                    auto elapsed=usOf(frameStart,Clock::now());
+                    if(attempt==0&&awaitSpentUs<2500u&&elapsed<8000u&&!overloadActive&&pace.samples.size()>=3&&pace.samples.size()<=32){
+                        auto budget=std::min<uint32_t>({1500u,8000u-elapsed,2500u-awaitSpentUs});
+                        auto w0=Clock::now();
+                        bool ready=room.awaitInput(budget);
+                        awaitSpentUs+=usOf(w0,Clock::now());
+                        if(ready)continue;
+                    }
+                    break;
+                }
+                if(!advanced)break;
                 auto nowTick=Clock::now();
                 if(before!=pace.samples.size()){
                     sampleAges.push_back(usOf(sampledTimes.front(),nowTick));
@@ -255,7 +432,12 @@ int main(int argc,char** argv)try{
             auto hit=ch1::asset((key+"_hit.hit2").c_str());
             room.load(set,hit);
         }else if(state==State::Failed||state==State::Closed||state==State::Cleared||state==State::Defeated){
-            if(state==State::Cleared)room.applySettlementReward();
+            if(state==State::Cleared){
+                if(!applyLocalReward(room)){
+                    std::cout<<"state=failed store apply failed"<<std::endl;
+                    return 1;
+                }
+            }
             if(room.game()){
                 report(room);
                 reportPerf();
@@ -271,6 +453,10 @@ int main(int argc,char** argv)try{
                          <<" empty_us="<<m.emptyUs<<" max_gap_us="<<m.longestGap<<" sim_us="<<m.physicsUs
                          <<" max_sim_us="<<m.slowestUpdate<<" net_us="<<m.networkUs<<" max_turn_us="<<m.slowestTurn
                          <<" first_debt="<<firstDebt<<" peak_debt="<<pace.peak<<" inflight="<<m.deepest<<std::endl;
+            }
+            {
+                auto label=std::getenv("LAN_STORE_LABEL");
+                printStore(label?label:"final",room,seat);
             }
             return state==State::Cleared?0:1;
         }

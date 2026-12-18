@@ -7,7 +7,7 @@
 #include <vector>
 
 namespace lan24 {
-enum class State {Idle,Listening,Connecting,Handshake,Loading,Ready,Playing,Cleared,Defeated,Closed,Failed};
+enum class State {Idle,Listening,Connecting,Handshake,Loading,Ready,Playing,Cleared,Defeated,Closed,Failed,Recovering};
 // Stage markers for optional per-turn traces (Config::trace). Durations are
 // measured inside each process; traces are never sent on the wire.
 enum TraceStage : uint8_t {TraceWake=1,TraceWrite,TraceArrive,TraceRead,TraceWait,TraceSim,TraceDisplay};
@@ -43,6 +43,11 @@ struct Config {
     int players=2;    // Host target, 2..6. Guests discover it from the lobby.
     bool trace=false; // opt-in local timing rows; does not change wire physics.
     std::string ledger; // optional per-seat persistent settlement journal path.
+    // R4 native reconnect: host/guest load only their own persisted journal,
+    // validate same-room identity/completion over a fresh TCP connection and
+    // exchange commit proof. No process reads another seat's private files.
+    bool recover=false;
+    uint32_t recoverWindowMs=15000,recoverHoldMs=2000;
 };
 
 // Single owner: all public APIs including destruction run on the game thread.
@@ -79,9 +84,18 @@ public:
     // Supply a fresh sample every 60 Hz, even when the previous call stalled.
     // A false return means no world update. Edges are buffered internally.
     bool step(native19::Input input);
+    // R4 burst catch-up helper: callers gate this short wait to a bounded
+    // burst backlog (never the full slow-link queue). Returns true when a
+    // canonical batch is available for step().
+    bool awaitInput(uint32_t timeoutUs);
     // Persistent two-phase settlement: prepared on clear, committed after the
     // Commit barrier, applied once by the reward persistence path.
     bool settlement(SettlementRecord& out) const;
     bool applySettlementReward();
+    // R4 reconnect counters (unique seats confirmed, duplicate reconnects,
+    // rejected wrong-session/completion attempts).
+    int recovered() const;
+    int recoveryDuplicates() const;
+    int recoveryRejected() const;
 };
 }

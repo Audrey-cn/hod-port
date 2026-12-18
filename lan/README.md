@@ -109,3 +109,27 @@ R2 所有上述回归均通过，日志在 `logs/r2-*.log`。
 
 ### 三轮六进程与回归
 - 三轮（`logs/r3-party-test-{1,2,3}.log` 3350步/复活/合体、`r3-party-all-{1,2,3}.log` 九合体、`r3-full-s3-{1,2,3}.log` 2304/b87455ab + 两席奖励、`r3-team-dual-s3-{1,2,3}.log` 2691/`220e5d10c25c2069`/dual45=163/六份奖励）全部通过；慢链路 3×（`r3-new-slow.log`）均 `digest=c145ae29021fcfd3 swings=4x6 peak=119 ticks=900`；常态/突发 3×（`r3-new-normal.log`/`r3-new-burst.log`）；断线 4 种确定性输入在 `r3-sync-quick.log` 全部同 tick；`r3-lan-check.log`、`r3-lan-latency.log`、`r3-lan-team-quick.log`、`r3-pace-unit.log`、`r3-input-boundary.log`、`r3-reward-fault.log`、`r3-check-store.log`、`r3-check26.log` 通过。
+
+## P27 R4 终局真实网络重连、私有背包与同步等待
+
+### R4 重连协议与私有存储
+- revision `0x1b0002`，新增 `Resume/ResumeAccept/ResumeReject` 帧。每席只读自己的 `LAN_LEDGER` 与 `LAN_STORE` 私有目录，严禁互读客户端文件；恢复通过真实 TCP 握手校验 code/revision/session/完整结算/席位，`Prepared` 席位需收到 `Committed/Applied` 证明后才落 `Committed`，game thread 先写本席真实背包并读回再 `applySettlementReward()` 写 `Applied`。
+- `lan/settlement.hpp` 日志升 v2，增加未确认结果字段 `seat/score/opened/loot/earned`；桌面 `LAN_STORE` 的 `pouch/clear` 带完成键，崩溃后重试不重复合并奖励。
+- 新脚本 `lan/recover.py`（默认 `commit_crash_s2c`）：真实第四章六席对局（host 广播 Commit 扣留 seat5，待其余 5/6 落盘后 `SIGKILL` seat5）→ 重启/重连六席 → 重复重连 → 改 session / 改 digest 错局拒绝；输出分区中/恢复后逐席 `ledger/applied/clear/pouch_total/award_count/pouch/earned`。
+
+```sh
+cd /Users/audrey/项目/hod-port/work/p27-net
+clang++ -std=c++20 -O3 -Wall -Wextra -Werror -ffp-contract=off lan/room.cpp lan/mac.cpp base/stage.cpp topology/topology.cpp topology/floors.cpp actors/ambient.cpp boss/boss.cpp -o lan/private/lan-mac
+cd lan
+python3 -B recover.py commit_crash_s2c   # 约90s
+python3 -B recover.py commit_loss_s2c
+python3 -B sync.py quick && python3 -B sync.py slow
+python3 -B r2_bench.py r4-base private/sync-r3 normal 3 241
+python3 -B r2_bench.py r4-final private/sync normal 3 241
+python3 -B r2_bench.py r4-final private/sync burst 3 241
+python3 -B r2_bench.py r4-final private/sync slow 3 900
+```
+
+### R4 同步等待
+- 显示帧预算追帧：保留 6 步下限，8ms 预算内最多 12 步；`Room::awaitInput` 在同帧突发积压 `3..32` 且非 sustained overload 时短等 canonical batch（单次≤1500us，每帧≤2500us），完整 120 积压慢链路不等待。摘要保持 `99d6b7289801f95`（clean）/`fbdff2eeb2812d18`（slow）。
+- 同窗口 3 轮对照（`logs/r4-base-*` vs `logs/r4-new-*`）：爆发 `drain_after_peak_ms_med 81.4→48.7`、`slowest60 1166.6→1152.6ms`、`max_blocked 233→200ms`、`peak_debt 10→9`；常态 `p99_tick 25.5→20.7ms`、`CPU 5.54→5.10%`；慢链路摘要/峰值119不变。共享宿主波动存在，Mac 环回数据不换算手机。

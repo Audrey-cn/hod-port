@@ -25,10 +25,10 @@ using sync20::put32;
 using Clock=std::chrono::steady_clock;
 using Deadline=Clock::time_point;
 using native19::Input;
-constexpr uint32_t revision=0x1b0001; // Bump on any simulation or wire change.
+constexpr uint32_t revision=0x1b0002; // R4: terminal reconnect proof kinds; bump on wire change.
 constexpr int delay=2;
 constexpr auto ioTimeout=6s,loadTimeout=30s;
-struct Failure {const char* text; State state=State::Failed;};
+struct Failure {std::string text; State state=State::Failed;};
 struct Cancelled {};
 void check(bool ok,const char* message){if(!ok)throw Failure{message};}
 void putHash(Bytes& b,uint64_t v){put32(b,v>>32);put32(b,v);}
@@ -104,10 +104,47 @@ void transfer(int fd,int cancel,bool sendData,uint8_t* bytes,size_t length,Deadl
         bytes+=n;length-=size_t(n);
     }
 }
-enum Kind:uint8_t {Hello=1,Invite,Reject,Ready,Keys,Victory,Loss,Receipt,Lobby,Commit};
+enum Kind:uint8_t {Hello=1,Invite,Reject,Ready,Keys,Victory,Loss,Receipt,Lobby,Commit,Resume,ResumeAccept,ResumeReject};
+// R4 reconnect proof: code(6) revision(4) session(4) seat(1) state(1) stage(4)
+// hard(1) ticks(4) digest(8) members(1) claimed(1) awards(24) = 59 bytes.
 // Six canonical profiles use 568 bytes. Ready adds an eight-byte digest.
 constexpr size_t maxPayload=28+90*maxPlayers+8;
 struct Packet {uint8_t kind=0;Bytes body;};
+constexpr size_t proofSize=59;
+Bytes encodeRecovery(const SettlementRecord& r,const std::string& code){
+    check(code.size()==6,"房间码无效");
+    Bytes b;b.reserve(8+proofSize);
+    b.insert(b.end(),code.begin(),code.end());
+    put32(b,revision);put32(b,r.session);
+    b.push_back(uint8_t(r.seat));b.push_back(uint8_t(r.state));
+    put32(b,uint32_t(r.stage));b.push_back(uint8_t(r.hard));
+    put32(b,r.ticks);putHash(b,r.digest);
+    b.push_back(uint8_t(r.members));b.push_back(uint8_t(r.claimed));
+    for(int i=0;i<6;++i)put32(b,uint32_t(int32_t(r.awards[i])));
+    return b;
+}
+bool decodeRecovery(const Packet& p,const std::string& code,SettlementRecord& out,std::string& reason){
+    if(p.kind!=Resume&&p.kind!=ResumeAccept){reason="重连消息类型无效";return false;}
+    if(p.body.size()!=proofSize){reason="重连消息长度无效";return false;}
+    View v(p.body);
+    if(!std::equal(code.begin(),code.end(),p.body.begin())){reason="房间码不匹配";return false;}
+    if(get32(v,6)!=revision){reason="协议版本不匹配";return false;}
+    SettlementRecord r;
+    r.session=get32(v,10);
+    r.seat=int(p.body[14]);r.state=SettlementRecord::State(p.body[15]);
+    r.stage=int(get32(v,16));r.hard=p.body[20]!=0;
+    r.ticks=get32(v,21);
+    r.digest=(uint64_t(get32(v,25))<<32)|get32(v,29);
+    r.members=int(p.body[33]);r.claimed=p.body[34];
+    for(int i=0;i<6;++i)r.awards[i]=int(int32_t(get32(v,size_t(35+4*i))));
+    if(!r.session){reason="会话无效";return false;}
+    if(r.seat<0||r.seat>=maxPlayers||r.members<2||r.members>maxPlayers||r.claimed>=64u||
+       r.stage<0||r.stage>=int(std::size(world22::worlds))||
+       (unsigned(r.state)>SettlementRecord::Applied)){reason="重连记录字段无效";return false;}
+    for(int i=0;i<6;++i)if(r.awards[i]<-1)return false;
+    out=r;return true;
+}
+
 struct Link {
     int fd,cancel;
     void write(uint8_t kind,View payload,Deadline end)const {
@@ -383,6 +420,9 @@ struct Room::Impl {
     Deadline lastStep{};
     SettlementLedger ledger;
     SettlementRecord settlement;
+    int recoveredCount=0,duplicateCount=0,rejectedCount=0;
+    std::array<uint8_t,maxPlayers> seatSeen{};
+    bool recoveryAppliedNow=false;
 
     // All fields below are confined to the game thread.
     std::unique_ptr<native19::Coop> scene;
@@ -428,10 +468,37 @@ struct Room::Impl {
             ledger.path=cfg.ledger;ledger.rec=settlement;ledger.commit();
         }
     }
+    bool startRecover(){
+        check(!cfg.ledger.empty(),"缺少结算日志");
+        ledger={};ledger.path=cfg.ledger;
+        check(ledger.load(),"无法读取结算日志");
+        settlement=ledger.rec;
+        check(settlement.state==SettlementRecord::Prepared||settlement.state==SettlementRecord::Committed||
+              settlement.state==SettlementRecord::Applied,"结算日志状态无效");
+        check(settlement.session&&settlement.members>=2&&settlement.members<=maxPlayers,"结算日志无效");
+        if(cfg.host)check(settlement.seat==0,"结算日志房主身份不符");
+        else{
+            check(settlement.seat>=1&&settlement.seat<settlement.members,"结算日志席位无效");
+            parse(cfg.ip);
+        }
+        int fds[2];
+        check(!pipe(fds),"无法启动重连线程");
+        cancelRead.n=fds[0];cancelWrite.n=fds[1];
+        for(int fd:fds)check(!fcntl(fd,F_SETFD,FD_CLOEXEC),"初始化失败");
+        status=State::Connecting;
+        thread=std::thread([this]{
+            try{cfg.host?hostRecover():guestRecover();}
+            catch(Cancelled&){}
+            catch(Failure e){fail(e);}
+            catch(...){fail({"重连传输错误"});}
+        });
+        return true;
+    }
     bool start(){
         try{
             check(cfg.code.size()==6&&std::all_of(cfg.code.begin(),cfg.code.end(),[](char c){return c>='0'&&c<='9';}),"请输入六位房间码");
             check(cfg.port>=1024,"端口无效");
+            if(cfg.recover)return startRecover();
             if(cfg.host){
                 check(cfg.players>=2&&cfg.players<=maxPlayers,"人数须为 2 至 6 人");
                 joined=1;target=cfg.players;
@@ -689,6 +756,7 @@ struct Room::Impl {
         check(received.size()<=delay,"输入缓冲溢出");
         received.push_back(batch);
         lastDelivered=std::max(lastDelivered,d.turn);
+        signal.notify_all();
     }
     void run(){
         Fd socketFd(socket(AF_INET,SOCK_STREAM,0));
@@ -750,6 +818,182 @@ struct Room::Impl {
             d.turn=t.index;d.localSeat=0;d.hostSeats=true;d.stat=st;
             deliver(batch,start,d);
         }
+    }
+
+    void sendReject(Link& link,const std::string& reason){
+        try{
+            Bytes body(reason.begin(),reason.end());
+            link.write(ResumeReject,body,Clock::now()+1s);
+        }catch(Failure&){}
+    }
+    void hostRecover(){
+        Fd listener(socket(AF_INET,SOCK_STREAM,0));
+        listener.configure();
+        int yes=1;
+        setsockopt(listener.n,SOL_SOCKET,SO_REUSEADDR,&yes,sizeof(yes));
+        sockaddr_in address{};
+        address.sin_family=AF_INET;address.sin_port=htons(cfg.port);
+        address.sin_addr=cfg.ip.empty()?in_addr{}:parse(cfg.ip);
+        check(!bind(listener.n,reinterpret_cast<sockaddr*>(&address),sizeof(address))&&
+              !listen(listener.n,maxPlayers),"无法启动重连接口，端口可能已被占用");
+        {
+            std::lock_guard lock(mutex);
+            if(stopping)throw Cancelled{};
+            status=State::Recovering;
+            recoveredCount=1; // this host seat is present with its own journal
+        }
+        auto totalDeadline=Clock::now()+std::chrono::milliseconds(cfg.recoverWindowMs);
+        Clock::time_point allAt{};
+        for(;;){
+            {
+                std::lock_guard lock(mutex);
+                if(stopping||status==State::Failed)throw Cancelled{};
+            }
+            auto now=Clock::now();
+            int members=0;bool all=false;
+            {
+                std::lock_guard lock(mutex);
+                members=settlement.members;
+                all=recoveredCount>=members;
+            }
+            if(all&&allAt==Clock::time_point{})allAt=now;
+            if(all&&now-allAt>=std::chrono::milliseconds(cfg.recoverHoldMs))break;
+            if(now>=totalDeadline&&!all)break;
+            if(now>=totalDeadline&&all)break;
+            auto waitUntil=std::min(totalDeadline,now+100ms);
+            if(all)waitUntil=std::min(waitUntil,allAt+std::chrono::milliseconds(cfg.recoverHoldMs));
+            auto remaining=std::chrono::ceil<std::chrono::milliseconds>(waitUntil-Clock::now()).count();
+            if(remaining<=0)continue;
+            pollfd p[]={{cancelRead.n,POLLIN,0},{listener.n,POLLIN,0}};
+            int rc=poll(p,2,int(remaining));
+            if(rc<0&&errno==EINTR)continue;
+            check(rc>=0,"等待队友重连失败");
+            if(p[0].revents)throw Cancelled{};
+            if(!(p[1].revents&POLLIN))continue;
+            sockaddr_in from{};socklen_t len=sizeof(from);
+            Fd peer(accept(listener.n,reinterpret_cast<sockaddr*>(&from),&len));
+            if(peer.n<0&&(errno==EINTR||errno==EAGAIN||errno==EWOULDBLOCK||errno==ECONNABORTED))continue;
+            check(peer.n>=0,"无法接入重连玩家");
+            if(!local(from.sin_addr))continue;
+            peer.configure();
+            Link link{peer.n,cancelRead.n};
+            std::string reject;
+            SettlementRecord proof{};
+            try{
+                auto packet=link.read(std::min(totalDeadline,Clock::now()+4s));
+                check(packet.kind==Resume,"重连请求无效");
+                SettlementRecord peerRec{};
+                if(!decodeRecovery(packet,cfg.code,peerRec,reject))throw Failure{reject};
+                SettlementRecord own{};
+                {
+                    std::lock_guard lock(mutex);
+                    own=settlement;
+                }
+                if(peerRec.session!=own.session){reject="错局拒绝：房间会话不一致";throw Failure{reject};}
+                if(!SettlementRecord::sameCompletion(own,peerRec)){reject="错局拒绝：结算结果不一致";throw Failure{reject};}
+                if(peerRec.seat<1||peerRec.seat>=own.members){reject="重连席位无效";throw Failure{reject};}
+                if(own.state!=SettlementRecord::Prepared&&own.state!=SettlementRecord::Committed&&
+                   own.state!=SettlementRecord::Applied){reject="本机结算日志状态无效";throw Failure{reject};}
+                if(peerRec.state!=SettlementRecord::Prepared&&peerRec.state!=SettlementRecord::Committed&&
+                   peerRec.state!=SettlementRecord::Applied){reject="对方结算状态无效";throw Failure{reject};}
+                bool adopt=false;
+                if(own.state==SettlementRecord::Prepared){
+                    if(peerRec.state==SettlementRecord::Prepared){reject="尚未确认提交";throw Failure{reject};}
+                    adopt=true;
+                }
+                {
+                    std::lock_guard lock(mutex);
+                    if(adopt){
+                        settlement.state=SettlementRecord::Committed;
+                        ledger.path=cfg.ledger;ledger.rec=settlement;
+                        if(!ledger.save()){
+                            settlement.state=SettlementRecord::Prepared;
+                            reject="无法写入结算日志";throw Failure{reject};
+                        }
+                    }
+                    if(!seatSeen[peerRec.seat]){
+                        seatSeen[peerRec.seat]=1;++recoveredCount;
+                    }else ++duplicateCount;
+                    proof=settlement;
+                }
+                Bytes reply=encodeRecovery(proof,cfg.code);
+                link.write(ResumeAccept,reply,std::min(totalDeadline,Clock::now()+4s));
+            }catch(Failure&){
+                {
+                    std::lock_guard lock(mutex);++rejectedCount;
+                }
+                sendReject(link,reject.empty()?"重连拒绝":reject);
+            }catch(...){
+                {
+                    std::lock_guard lock(mutex);++rejectedCount;
+                }
+                sendReject(link,"重连失败");
+            }
+        }
+        std::lock_guard lock(mutex);
+        if(stopping)throw Cancelled{};
+        if(settlement.state==SettlementRecord::Committed||settlement.state==SettlementRecord::Applied){
+            status=State::Cleared;
+        }else{
+            error="重连后仍未确认提交";status=State::Failed;
+        }
+        signal.notify_all();
+    }
+    void guestRecover(){
+        Fd fd(socket(AF_INET,SOCK_STREAM,0));fd.configure();
+        sockaddr_in address{};
+        address.sin_family=AF_INET;address.sin_port=htons(cfg.port);
+        address.sin_addr=parse(cfg.ip);
+        auto deadline=Clock::now()+6s;
+        if(connect(fd.n,reinterpret_cast<sockaddr*>(&address),sizeof(address))){
+            check(errno==EINPROGRESS||errno==EINTR,"无法连接房主");
+            waitFor(fd.n,cancelRead.n,POLLOUT,deadline);
+            int err=0;socklen_t len=sizeof(err);
+            check(!getsockopt(fd.n,SOL_SOCKET,SO_ERROR,&err,&len)&&!err,"找不到房主重连接口");
+        }
+        {
+            std::lock_guard lock(mutex);
+            if(stopping)throw Cancelled{};
+            status=State::Recovering;
+        }
+        Link link{fd.n,cancelRead.n};
+        SettlementRecord own{};
+        {
+            std::lock_guard lock(mutex);
+            own=settlement;
+        }
+        check(own.session&&own.seat>=1&&own.seat<own.members,"结算日志无效");
+        auto request=encodeRecovery(own,cfg.code);
+        link.write(Resume,request,deadline);
+        auto reply=link.read(deadline);
+        if(reply.kind==ResumeReject){
+            std::string msg(reply.body.begin(),reply.body.end());
+            throw Failure{"重连拒绝："+(msg.empty()?"未知原因":msg),State::Failed};
+        }
+        check(reply.kind==ResumeAccept,"重连回复无效");
+        SettlementRecord proof{};std::string reason;
+        check(decodeRecovery(reply,cfg.code,proof,reason),reason.c_str());
+        std::lock_guard lock(mutex);
+        if(stopping)throw Cancelled{};
+        if(proof.session!=own.session||!SettlementRecord::sameCompletion(own,proof))
+            throw Failure{"错局拒绝：结算结果不一致"};
+        if(proof.seat!=0)throw Failure{"重连房主身份不符"};
+        if(proof.state!=SettlementRecord::Committed&&proof.state!=SettlementRecord::Applied)
+            throw Failure{"对方尚未确认提交"};
+        if(own.state==SettlementRecord::Prepared){
+            settlement.state=SettlementRecord::Committed;
+            ledger.path=cfg.ledger;ledger.rec=settlement;
+            check(ledger.save(),"无法写入结算日志");
+            recoveryAppliedNow=false;
+        }else if(own.state==SettlementRecord::Committed){
+            recoveryAppliedNow=false;
+        }else if(own.state==SettlementRecord::Applied){
+            recoveryAppliedNow=true; // duplicate reconnect, already applied
+            ++duplicateCount;
+        }else throw Failure{"结算日志状态无效"};
+        recoveredCount=1;
+        status=State::Cleared;
+        signal.notify_all();
     }
 
     bool load(stage18::Bytes setData,stage18::Bytes hit,bool defer){
@@ -870,6 +1114,9 @@ struct Room::Impl {
                     rec.ticks=uint32_t(world.ticks);rec.digest=digest;
                     rec.members=world.completion.members;rec.claimed=world.completion.claimed;
                     rec.awards=world.completion.awards;rec.state=SettlementRecord::Prepared;
+                    rec.seat=seat;rec.score=world.score;rec.opened=world.props.opened;
+                    rec.lootMask=world.bag.mask();
+                    rec.earned=scene->player(seat).pouch.encode();
                     settlement=rec;
                     if(!cfg.ledger.empty()){
                         ledger.path=cfg.ledger;ledger.prepare(rec);
@@ -952,11 +1199,36 @@ bool Room::presentable(){
 }
 native19::Coop* Room::game(){return p?p->scene.get():nullptr;}
 bool Room::step(native19::Input input){return p&&p->step(input);}
+bool Room::awaitInput(uint32_t timeoutUs){
+    if(!p)return false;
+    std::unique_lock lock(p->mutex);
+    if(p->stopping||p->status==State::Failed||p->status==State::Closed)return false;
+    if(!p->received.empty())return true;
+    // Callers gate this short wait to a bounded burst backlog (not the full
+    // slow-link queue), so waiting for the next canonical batch never turns a
+    // steady slow link into extra CPU burn.
+    p->signal.wait_for(lock,std::chrono::microseconds(timeoutUs),[this]{
+        return !p->received.empty()||p->stopping||p->status==State::Failed||p->status==State::Closed;
+    });
+    return !p->received.empty();
+}
 bool Room::settlement(SettlementRecord& out)const{
     if(!p)return false;
     std::lock_guard lock(p->mutex);
     if(p->settlement.state==SettlementRecord::None)return false;
     out=p->settlement;return true;
+}
+int Room::recovered() const{
+    if(!p)return 0;
+    std::lock_guard lock(p->mutex);return p->recoveredCount;
+}
+int Room::recoveryDuplicates() const{
+    if(!p)return 0;
+    std::lock_guard lock(p->mutex);return p->duplicateCount;
+}
+int Room::recoveryRejected() const{
+    if(!p)return 0;
+    std::lock_guard lock(p->mutex);return p->rejectedCount;
 }
 bool Room::applySettlementReward(){
     if(!p)return false;

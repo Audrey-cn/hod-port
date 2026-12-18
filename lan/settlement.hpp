@@ -23,6 +23,12 @@ struct SettlementRecord {
     uint64_t digest=0;
     uint32_t claimed=0;
     std::array<int,6> awards{-1,-1,-1,-1,-1,-1};
+    // R4: persist the unconfirmed local result before the terminal barriers so
+    // a crashed/disconnected seat can apply the exact reward after a network
+    // reconnect without re-simulating. seat is the seat identity in this room.
+    int seat=0,score=0,opened=0;
+    uint32_t lootMask=0;
+    std::string earned;
     enum State:uint8_t {None,Prepared,Committed,Applied,Aborted};
     State state=None;
     static bool sameCompletion(const SettlementRecord& a,const SettlementRecord& b){
@@ -37,13 +43,15 @@ inline const char* settlementStateName(uint8_t state){
     return state>4?"?":names[state];
 }
 inline std::string encodeSettlement(const SettlementRecord& r){
-    std::string s="HOD_SETTLE 1\nsession="+std::to_string(r.session)+"\nstage="+std::to_string(r.stage)+
+    std::string s="HOD_SETTLE 2\nsession="+std::to_string(r.session)+"\nstage="+std::to_string(r.stage)+
         "\nhard="+std::to_string(int(r.hard))+"\nticks="+std::to_string(r.ticks)+
         "\ndigest="+std::to_string(r.digest)+"\nmembers="+std::to_string(r.members)+
         "\nclaimed="+std::to_string(r.claimed)+"\nstate=";
     s+=settlementStateName(uint8_t(r.state));s+="\nawards=";
     for(int i=0;i<6;++i){if(i)s+=",";s+=std::to_string(r.awards[i]);}
-    s+="\n";
+    s+="\nseat="+std::to_string(r.seat)+"\nscore="+std::to_string(r.score)+
+        "\nopened="+std::to_string(r.opened)+"\nloot="+std::to_string(r.lootMask)+
+        "\nearned="+r.earned+"\n";
     return s;
 }
 inline bool decodeSettlement(std::string_view text,SettlementRecord& r){
@@ -55,7 +63,7 @@ inline bool decodeSettlement(std::string_view text,SettlementRecord& r){
         std::string_view line=text.substr(pos,end==std::string_view::npos?std::string_view::npos:end-pos);
         pos=end==std::string_view::npos?text.size():end+1;
         if(line.empty())continue;
-        if(line=="HOD_SETTLE 1"){hasHeader=true;continue;}
+        if(line=="HOD_SETTLE 1"||line=="HOD_SETTLE 2"){hasHeader=true;continue;}
         size_t eq=line.find('=');
         if(eq==std::string_view::npos)return false;
         auto key=line.substr(0,eq),val=line.substr(eq+1);
@@ -93,6 +101,18 @@ inline bool decodeSettlement(std::string_view text,SettlementRecord& r){
             }
             if(i!=6)return false;
             hasAwards=true;
+        }else if(key=="seat"){
+            if(!num(n)||n>5)return false;out.seat=int(n);
+        }else if(key=="score"){
+            if(!num(n)||n>0x7fffffffULL)return false;out.score=int(n);
+        }else if(key=="opened"){
+            if(!num(n)||n>32)return false;out.opened=int(n);
+        }else if(key=="loot"){
+            if(!num(n)||n>0xffffffffu)return false;out.lootMask=uint32_t(n);
+        }else if(key=="earned"){
+            if(val.size()>8192)return false;
+            for(char c:val)if(c<32||c>126)return false;
+            out.earned=std::string(val);
         }
     }
     if(!(hasHeader&&hasSession&&hasStage&&hasHard&&hasTicks&&hasDigest&&hasMembers&&hasClaimed&&hasState&&hasAwards))return false;

@@ -19,7 +19,13 @@ public final class Game extends Activity implements GLSurfaceView.Renderer,Chore
     private native void submit(long stamp,int mask,int pressed);
     private native void close();
     private native void joinRoom(boolean host,String ip,String code,int players);
+    private native void recoverRoom(boolean host,String ip,String code);
     private native void leaveRoom();
+    public void reconnectRoom(boolean host,String ip,String code){
+        if(!active||inRoom)return;
+        inRoom=true;roomAddress=host?("重连恢复 · 房间码 "+code):"正在重连结算";
+        clear();view.queueEvent(()->recoverRoom(host,ip,code));refreshRoom();
+    }
     private GLSurfaceView view;
     private volatile int width,height;
     private volatile boolean active,waiting,resetTime;
@@ -237,7 +243,15 @@ public final class Game extends Activity implements GLSurfaceView.Renderer,Chore
     // A single GL thread commits exactly once per completed attempt. The
     // hardware validation run has its own namespace and cannot set a PB.
     private String variant="";
-    public String settlementPath(){return new java.io.File(getFilesDir(),"hod-settlement.ledger").getAbsolutePath();}
+    public String settlementPath(){
+        try{
+            java.lang.reflect.Method dir=getClass().getMethod("getFilesDir");
+            Object value=dir.invoke(this);
+            if(value instanceof java.io.File)
+                return new java.io.File((java.io.File)value,"hod-settlement.ledger").getAbsolutePath();
+        }catch(java.lang.Exception e){Log.i(TAG,"settlementPath unavailable");}
+        return "";
+    }
     private String roomSuffix="";
     public void networkSlot(boolean on){roomSuffix=on?"_lan24":"";}
     private int selectedChapter;
@@ -307,48 +321,72 @@ public final class Game extends Activity implements GLSurfaceView.Renderer,Chore
         }
     }
 
-    public int recordClear(int ticks, int kills, int opened, int mask, boolean test, boolean hard, String pouch) {
-        if (ticks < 1 || ticks > 108000) {
-            throw new IllegalArgumentException("invalid ticks: " + ticks);
+    private static boolean commitPreferences(android.content.SharedPreferences.Editor editor){
+        try{
+            java.lang.reflect.Method commit=android.content.SharedPreferences.Editor.class.getMethod("commit");
+            return Boolean.TRUE.equals(commit.invoke(editor));
+        }catch(java.lang.NoSuchMethodException e){
+            // Host persistence stub applies synchronously.
+            editor.apply();
+            return true;
+        }catch(java.lang.Exception e){
+            Log.i(TAG,"commit failed: "+e.getClass().getSimpleName());
+            return false;
         }
-        if (kills < 0) {
-            throw new IllegalArgumentException("invalid kills: " + kills);
-        }
-        if (opened < 0 || opened > 32) {
-            throw new IllegalArgumentException("invalid opened: " + opened);
-        }
-        int best = 0;
-        try {
-            android.content.SharedPreferences sp = slot(test, hard);
+    }
+    private int recordAt(int chapter,int ticks,int kills,int opened,int mask,boolean test,boolean hard,String key,String pouch){
+        if(ticks<1||ticks>108000)throw new IllegalArgumentException("invalid ticks: "+ticks);
+        if(kills<0)throw new IllegalArgumentException("invalid kills: "+kills);
+        if(opened<0||opened>32)throw new IllegalArgumentException("invalid opened: "+opened);
+        if(chapter<0||chapter>10)return -1;
+        try{
+            android.content.SharedPreferences sp=slot(test,hard);
+            boolean knownKey=key!=null&&!key.isEmpty();
+            if(knownKey&&key.equals(sp.getAll().get("settlement_key"))){
+                // Already applied in a previous attempt; never merge the pouch
+                // again, only ensure the chapter clear flag is visible.
+                android.content.SharedPreferences record=getSharedPreferences(
+                    (test?"qa23_campaign":"campaign")+(hard?"_hard":"")+roomSuffix,MODE_PRIVATE);
+                if(!Integer.valueOf(1).equals(record.getAll().get("clear_"+chapter))){
+                    android.content.SharedPreferences.Editor history=record.edit();
+                    history.putInt("clear_"+chapter,1);
+                    if(!commitPreferences(history))return -1;
+                    if(!Integer.valueOf(1).equals(record.getAll().get("clear_"+chapter)))return -1;
+                }
+                return Math.max(1,readBest(test,hard));
+            }
             int oldBest=readBest(test,hard);
-            if (oldBest == 0) {
-                best = ticks;
-            } else {
-                best = Math.min(oldBest, ticks);
-            }
-            android.content.SharedPreferences.Editor editor = sp.edit();
-            editor.putInt("best", best);
-            editor.putInt("last", ticks);
-            editor.putInt("kills", kills);
-            editor.putInt("chests", opened);
-            editor.putInt("loot", mask);
-            if (pouch != null) {
-                editor.putString("pouch", pouch);
-            }
-            if(roomSuffix.isEmpty()) editor.apply();
-            else if(!editor.commit()) return -1;
+            int best=oldBest==0?ticks:Math.min(oldBest,ticks);
+            android.content.SharedPreferences.Editor editor=sp.edit();
+            editor.putInt("best",best);editor.putInt("last",ticks);
+            editor.putInt("kills",kills);editor.putInt("chests",opened);editor.putInt("loot",mask);
+            if(pouch!=null)editor.putString("pouch",pouch);
+            if(knownKey)editor.putString("settlement_key",key);
+            if(!commitPreferences(editor))return -1;
+            if(pouch!=null&&!pouch.equals(sp.getAll().get("pouch")))return -1;
             android.content.SharedPreferences record=getSharedPreferences(
                 (test?"qa23_campaign":"campaign")+(hard?"_hard":"")+roomSuffix,MODE_PRIVATE);
             android.content.SharedPreferences.Editor history=record.edit();
-            history.putInt("clear_"+selectedChapter,1);history.apply();
-        } catch (RuntimeException e) {
-            Log.i(TAG, "recordClear failed: " + e.getClass().getSimpleName());
+            history.putInt("clear_"+chapter,1);
+            if(!commitPreferences(history))return -1;
+            if(!Integer.valueOf(1).equals(record.getAll().get("clear_"+chapter)))return -1;
+            return best;
+        }catch(RuntimeException e){
+            Log.i(TAG,"recordAt failed: "+e.getClass().getSimpleName());
             return -1;
         }
-        Log.i(TAG, "clear ticks=" + ticks + " best=" + best + " test=" + test + " hard=" + hard);
-        return best;
     }
-
+    public int recordClear(int ticks, int kills, int opened, int mask, boolean test, boolean hard, String pouch) {
+        return recordAt(selectedChapter,ticks,kills,opened,mask,test,hard,null,pouch);
+    }
+    public int recordClearKey(int ticks, int kills, int opened, int mask, boolean test, boolean hard, String key, String pouch) {
+        return recordAt(selectedChapter,ticks,kills,opened,mask,test,hard,key,pouch);
+    }
+    // R4 reconnect recovery: keyed completion marker makes crash retries
+    // idempotent; chapter comes from the persisted journal, not selectedChapter.
+    public int recordRecovered(int stage,int ticks,int kills,int opened,int mask,boolean test,boolean hard,String key,String pouch) {
+        return recordAt(stage,ticks,kills,opened,mask,test,hard,key,pouch);
+    }
     static int pageTap(float x, float y) {
         if (Float.isNaN(x) || Float.isNaN(y) || Float.isInfinite(x) || Float.isInfinite(y)) {
             return 0;
@@ -581,6 +619,7 @@ public final class Game extends Activity implements GLSurfaceView.Renderer,Chore
                 case 5:text="等待队友载入";break;
                 case 6:text=capacity+" 人联机  ·  ↑ + RT 合体  ·  B 复活  ·  暂停键退出";break;
                 case 7:text="全员已确认通关";break;
+                case 11:text="正在核对重连结算";break;
                 case 8:text="本次挑战结束";break;
                 default:
                     if(state==9||state==10){
