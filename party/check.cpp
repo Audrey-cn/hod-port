@@ -322,6 +322,56 @@ static void unit(){
                 assert(c.digest()==digest);
             }
         }
+        // P27 R6 production growth: collecting duplicate SOUL copies in the
+        // live P21 pouch raises the category-6 skill tier on the authoritative
+        // Coop tick; the next real Skill input fires the extra projectile.
+        {
+            auto makeSoul=[&](int skill){
+                roster22::Loadout g;assert(g.restore(0,g.weaponId(),g.armorId(),skill));
+                auto p=journey::start(3,false,{0,g.weaponId(),g.armorId(),skill});
+                assert(p.gear.skillId()==skill&&p.gear.skillLevel()==0);
+                return p;
+            };
+            const int raw1722=roster22::proficiency::rawIdOf(1722);
+            assert(raw1722==0x60047);
+            Coop c(makeSoul(1722));
+            for(int n=0;n<5;++n)assert(c.player(0).pouch.collect(raw1722));
+            std::array<Input,1> idle{};c.advance(idle);
+            assert(c.player(0).gear.skillLevel()==4);
+            std::array<Input,1> cast{};
+            cast[0]=unpack(Skill,Skill);
+            c.advance(cast);
+            assert(c.player(0).mp==90&&c.player(0).spells.serial==1);
+            assert(c.player(0).spells.active.size()==2);
+            assert(c.player(0).spells.active[0].effect==1722&&
+                   c.player(0).spells.active[1].effect==1722);
+            assert(c.player(0).spells.active[0].lane==0&&c.player(0).spells.active[1].lane==1);
+            // Existing P21 bytes reload into a fresh single-player Play and
+            // the same helper cast path delivers the grown tier.
+            auto saved=c.player(0).pouch.encode();
+            auto replay=makeSoul(1722);
+            p21::Pouch loaded;assert(loaded.decode(saved));
+            replay.pouch=loaded;
+            native19::syncSkillProficiency(replay);
+            assert(replay.gear.skillLevel()==4);
+            replay.tick(unpack(Skill,Skill));
+            assert(replay.spells.serial==1&&replay.spells.active.size()==2);
+            // Legacy empty pouch stays level0 and single-shot.
+            auto legacy=makeSoul(1722);
+            p21::Pouch empty;assert(empty.decode("P21/"));
+            legacy.pouch=empty;
+            native19::syncSkillProficiency(legacy);
+            assert(legacy.gear.skillLevel()==0);
+            legacy.tick(unpack(Skill,Skill));
+            assert(legacy.spells.serial==1&&legacy.spells.active.size()==1);
+            // Five more copies reach level8 / three shots.
+            for(int n=0;n<4;++n)assert(c.player(0).pouch.collect(raw1722));
+            c.player(0).spells.active.clear();c.player(0).mp=100;c.player(0).gear.cooldown=0;
+            c.advance(idle);
+            assert(c.player(0).gear.skillLevel()==8);
+            c.advance(cast);
+            assert(c.player(0).spells.active.size()==3);
+        }
         // Original controller cancel response: 0/1/2 close damage when the
         // controller processes byte365; 3/4/5/6/8 ignore it and keep timing.
         for(const auto& k:cases){

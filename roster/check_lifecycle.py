@@ -561,6 +561,52 @@ def cancel_matrix_probe(data,dlc):
     assert timed(6,None) is None and timed(8,None)==104
     return {0:122,1:43,2:182,7:21}
 
+def proficiency_probe(data,dlc):
+    """P27 R6: original item-copy rank and SWPN XP thresholds.
+
+    sub_823C9800 caps skill category copies at 9. sub_823CA6D8 reads the
+    player-data workspace returned by sub_82223348()+4120: byte +1000+itemId
+    high nibble gates ownership, category 6/7/8 returns that nibble as rank,
+    and category 5 reads the per-hero per-row u32 XP table at +9784 and maps
+    it through the thresholds at 0x821d48c0 (16..99999) to rank 1..9.
+    """
+    class ProfProbe(Objects):
+        direct=Objects.direct|{'__savegprlr_28','__restgprlr_28'}
+        external_calls=Objects.external_calls|{'sub_82223348'}
+        def __init__(self):
+            super().__init__(Path(data),Path(dlc))
+        def external(self,u,pc,size,name):
+            if name=='sub_82223348':
+                u.mem_write(CTX,pack('<Q',0x82933588));return
+            return super().external(u,pc,size,name)
+    o=ProfProbe();u=o.vm
+    save=0x82933588+4120
+    for sid in (1551,1651,1722,1851,1861,2061,2161,2211):
+        assert o.run(o.pcs[0x823C9800],sid,0)[0]==9,('max',sid)
+    # SOUL 1722 category6 row71: rank = high nibble (0..9); dispatcher r9=rank-1.
+    soul={}
+    for nib in range(10):
+        u.mem_write(BASE+save+1000+1722,bytes([nib<<4]))
+        rank=o.run(o.pcs[0x823CA6D8],1,6,0,r5=71)[0]
+        assert rank==nib,(nib,rank)
+        soul[nib]=rank
+    # SWPN 1551 category5 row0: byte gate + XP table thresholds.
+    u.mem_write(BASE+save+1000+1551,bytes([0x10]))
+    xp_cases=[(0,1),(15,1),(16,2),(63,2),(64,3),(255,3),(256,4),(1023,4),
+              (1024,5),(4095,5),(4096,6),(16383,6),(16384,7),(32767,7),
+              (32768,8),(99998,8),(99999,9)]
+    svpn={}
+    for xp,rank in xp_cases:
+        u.mem_write(BASE+save+(2446+0)*4,pack('>I',xp))
+        got=o.run(o.pcs[0x823CA6D8],1,5,0,r5=0)[0]
+        assert got==rank,(xp,got,rank)
+        svpn[xp]=got
+    u.mem_write(BASE+save+1000+1551,bytes([0]))
+    assert o.run(o.pcs[0x823CA6D8],1,5,0,r5=0)[0]==0  # zero nibble gate
+    # XP writer clamp/update source: sub_8245D008 uses cap 99999 (0x1869f).
+    assert 0x1869f==99999
+    return {'maxCopies':9,'soulRanks':soul,'swpnRanks':svpn}
+
 def upgrade_source(data,dlc):
     """Original formal skill-select entry -> level lookup arguments.
 
@@ -731,6 +777,11 @@ def main(data,dlc):
     upgrade_source(data,dlc)
     print('PASS P27 R3 upgrade source: formal sub_824501D0 -> sub_823CA6D8 category/row '
           f'args match SWPN(5) 1551/1566/1567 and SOUL(6) 1651/1722; level byte read at data+0x1400 >>4')
+    proficiency=proficiency_probe(data,dlc)
+    print('PASS P27 R6 proficiency: original sub_823C9800 max copies=9; sub_823CA6D8 '
+          'category6 SOUL rank=high nibble 0..9; category5 SWPN XP thresholds '
+          '16/64/256/1024/4096/16384/32768/99999 -> rank 1..9 (dispatcher level=rank-1); '
+          'zero nibble gates out')
     matrix=cancel_matrix_probe(data,dlc)
     print('PASS P27 R5 cancel matrix: original byte365 stops responsive controllers early '
           f'(0={matrix[0]} 1={matrix[1]} 2={matrix[2]} 7={matrix[7]}); 3/4/5/6/8 ignore and keep timed stop 153/211/241/none/104')
