@@ -63,3 +63,11 @@ P27 未改动既有火柱、轨道、闸门和翻转地板对照，原命令仍�
 - `ceilingEgypt/ceilingGuillotine/ceilingPocky`：实现共享 `8239D2B8` 状态机及 `8239D640` 消息处理（subtype1 按 SET float4 延迟自动循环；subtype0 +ceilingEgypt 开关 521/522=on 武装单次，关电平忽略），使用原常量 g=800、回弹 0.5、保持 1.5s、回收 80、后等 1.0s；`logs/R3/ceiling_verify.py` 与原函数逐 tick 差分通过（8 组真实/边缘参数）。命中盒宽度与伤害 raw 仍沿用端口既有值（见限制）。
 - 移动平台多人：`logs/R3/player_r3.cpp` 在 stage5/8/9/10 普通困难验证两席同帧乘客逐 tick 跟随，及 seat1 失活（hp=0/掉线模拟）后的释放与 seat0 继续承载。
 - R3 回归：hazards/test.sh、test_locks、machinery、shapes、check26、fire/gate/rail 原版对照与三个 R3 差分脚本全 PASS；十带 8/10（s4/s6 由上述原函数修正触发首分歧，见 `logs/R3/REPORT.md`），route hard 段因同源 furiko 修正失败（未改 campaign/route 原件）。
+
+
+## P27 R4（原函数几何修正与全程新输入）
+
+- furiko：`logs/R4/furiko_verify.py` 复核 `8239FCD8/8239FF40/823A03A8/823A0480` 真实 s4 @594,2000 端点/方形（半宽12/25），证明 s4 旧带 tick230 扣血是原版命中（旧带依赖 R2 近似）。
+- guillotine：`823A1690` 的 3 个轴对齐命中盒（主半宽10中心 pivot+R(0,len+36)，侧半宽5中心 pivot+R(∓18,len+32)）已反解并接入 `GuillotineDrive::boxes`/`strikes`，`logs/R4/guil_verify.py` 原函数差分 PASS。
+- ceiling*：loader `8239CF58` `+268=SET y+anchor`（Egypt 32/Guillotine 40/Pocky 0）与 `8239DF68/8239ECD8/8239F308` 精确盒已接入 `CeilingDrive::box`/`bladeEnd`；`logs/R4/ceiling_shape.py` 18 真实对象×3偏移差分 PASS；R3 释放状态机 `logs/R4/ceiling_verify.log` PASS；伤害 raw 缺 0x828F7B08 数据页仍为限制。
+- 全程回归/首差/新带：`logs/R4/REPORT.md`；十带新带 `logs/R4/verified/s1..s10.rle` 10/10；第一章困难 `logs/R4/hard_entry.rle`/`hard_clear.rle` 经 `logs/R4/clear_hard.log` 全项 PASS。

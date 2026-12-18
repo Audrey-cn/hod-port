@@ -202,9 +202,10 @@ void enemyLocks(const topology19::Terrain& map,int tick,Occupied occupied){
 static std::pair<float,float> bladeEnd(const Object& a,int tick) {
     if(a.kind==Kind::SwingBlade)return GuillotineDrive::endpoint(a,tick);
     if(a.kind==Kind::Pendulum)return BladeDrive::endpoint(a,tick);
-    // 8239D2B8 ceiling traps move +280 from 0 to the fall limit and back.
+    // 8239CF58 loads +268 = SET y + per-type anchor (32/40/0); 8239D2B8
+    // moves +280 from 0 to the fall limit and back from that base.
     (void)tick;
-    return {a.x,a.y+a.ceilPos};
+    return {a.x,a.y+float(CeilingDrive::anchor(a))+a.ceilPos};
 }
 static int rise(const Object& o,int tick){
     if(o.start<0)return 0;

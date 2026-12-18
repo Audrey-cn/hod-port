@@ -10,13 +10,13 @@
 | `footSwitch` | 96 (48/48) | 原版 `823925F0/82392850/82392C40` 对照；P27 修正实机 word1=0 非自锁松开序列及 6 帧按下/松开。 |
 | `+bossDoor`, `bossDoor`, `+shutterV`, `+shutterH`, `shutterH` | 82+8+66+2+2 | 原版闸门 12,000 帧与 `test_rules` 双向/释放通过；所属开关联动顺序已测。 |
 | `turnFloor` | 42 (21/21) | 原版 `823AB2A0` 状态/计时差分通过；玩家承托位移仍为原生近似。 |
-| `guillotine` | 43 (19/24) | **R3 已按正确类对照**：原 vtable `0x821e7158` loader `823A0A20`、update `823A0D68`（相位 2π/period、5° 交叉窗 `0x821d5fbc`）；`logs/R3/blade_verify.py` 真实普通/困难参数及反向/边缘全通过，轨迹/窗口原版对照；碰撞仍用 pivot→endpoint 线段±18 近似（`823A1690` 3 段几何未完整反解）。R2 把 `8239FCD8` 错用于 guillotine，已在 R3 移到 `furiko`。 |
-| `+ceilingEgypt` | 14 (7/7) | **R3 状态机对照**：共享 `8239D2B8`/handler `8239D640` 经 `logs/R3/ceiling_verify.py` 真函数逐 tick 差分（subtype0 开关武装单次循环、关电平忽略、回收清除）；下落 g=800、回弹0.5、保持1.5s、回收80px/s、后等1s 为原常量。下落极限用 map.floor 近似 `82377208/82377178`；命中盒宽度仍沿用端口估算。 |
+| `guillotine` | 43 (19/24) | **R4 完整原版对照**：R3 loader `823A0A20`/update `823A0D68`/5° 窗轨迹保留；R4 反解 `823A1690` 为三段轴对齐命中盒（主盒半宽10中心 pivot+R(0,len+36)，侧盒半宽5中心 pivot+R(∓18,len+32)），`logs/R4/guil_verify.py` 原函数 12 组差分（含真实 stage09/stage07 参数与反向）PASS，生产 `GuillotineDrive::boxes`/`strikes` 已替换旧线段±18近似。 |
+| `+ceilingEgypt` | 14 (7/7) | **R4 锚点+命中盒原版对照**：R3 状态机停留（`8239D2B8`/`8239D640`，g=800、回弹0.5、保持1.5s、回收80、后等1s）；R4 校核 loader `8239CF58` `+268=SET y+anchor`、anchor getter `8239E078=32/8239EE30=40/Pocky=0`，8239DF68 盒 x±48 y base-24..+4；`logs/R4/ceiling_shape.py` 18 真实普通/困难对象×3偏移与原函数差分 PASS。下落极限用 map.floor 近似 `82377208/82377178`；伤害 raw 缺 0x828F7B08 数据页（仍为限制）。 |
 | `footBreakFloor` | 42 (21/21) | **R3 原函数对照**：`82391AD0/82391D58/82392140/823D3330` 在 `logs/R3/floor_verify.py` 逐步差分通过：接触 516 计数、`min(count,4)*0.25` 推进 24 动画 tick×帧时长 `0x821d4848`（97/49/25 tick）、6 tick 碎屑、state4 永久隐藏、无 180 重生、props 重建复位；`player_r3` 真实玩家单/双席普通困难通过。state0/1 资源加载与 state3 控制器用等价模型模拟。 |
-| `ceilingGuillotine`, `ceilingPocky` | 12 (6/6) + 6 (3/3) | **R3 状态机对照**：subtype1 按 SET float4 延迟自动循环，共享 `8239D2B8` 原函数差分通过（普通/困难真实延迟 0.1..1.5s 与边缘距离）；命中盒宽度 10/22 与伤害 raw 仍未入原版碰撞 descriptor（`8239D6B0` 常量页缺失）。 |
+| `ceilingGuillotine`, `ceilingPocky` | 12 (6/6) + 6 (3/3) | **R4 锚点+命中盒原版对照**：subtype1 自动延迟循环保留 R3 状态机差分；R4 修正 anchor +40/+0 基点与释放盒：Guillotine x±9 y base-24..+4，Pocky x±8 y base-64..base；`logs/R4/ceiling_shape.py` 与 `logs/R4/ceiling_verify.log` PASS。伤害 raw 缺 0x828F7B08 数据页（仍为限制）。 |
 | `ironMaiden` | 22 (11/11) | **估算**：伤害周期 150 帧中 20 帧开启、伤害盒宽度本地拟合。 |
 | `rotateNeedle` | 20 (10/10) | **估算**：四向/双向楔形命中由本地几何计算。 |
-| `furiko` | 18 (9/9) | **R3 原函数对照**：`8239FCD8/8239FF40/823A03A8` 轨迹（表长 {96,160,224,288,224}、普通/困难参数、负振幅、相位边缘）差分通过；`823A0480` 命中方形中心 endpoint、半宽 12(type0..3)/25(type4) 用原函数反解并接入 `strikes`。R2 旧余弦近似废弃。 |
+| `furiko` | 18 (9/9) | **R4 复核**：`8239FCD8/8239FF40/823A03A8/823A0480` 原函数对真实 s4 @594,2000 type0 tick0..230 端点与方形（半宽12/25）逐 tick 差分 PASS；tick230 旧带玩家盒在原版方形内、tick229 不在，确认 s4 首差为真实命中。R3 全参数差分保留。 |
 | `bell` | 6 (3/3) | **估算**：摆动角度与武器命中盒为本地近似。 |
 | `chandelier` | 6 (3/3) | **估算**：静态支撑与 12 帧画幅；无伤害与坠落逻辑。 |
 | `PushBox` | 12 (6/6) | **估算**：重力 0.235、最大 6、推挤位移为原生近似。 |
@@ -39,4 +39,4 @@
 
 其余装饰类不改变碰撞或伤害。上表"估算/未实现"即为当前剩余差距，优先顺序仍为联动、伤害、移动平台乘客和触发顺序。
 
-R3（2026-12-18）新增原函数差分脚本：`logs/R3/blade_verify.py`（furiko+guillotine）、`logs/R3/floor_verify.py`（footBreakFloor）、`logs/R3/ceiling_verify.py`（ceiling 共享状态机）、`logs/R3/furiko_shape.py`（命中方形反解）与真实玩家/多人测试 `logs/R3/player_r3.cpp`。剩余估算重点：`82...` 见 `logs/R3/REPORT.md` 限制节；guillotine 3 段碰撞几何、ceiling 命中盒/伤害 raw、其余未列机关类型仍是下一步。
+R4（2026-12-18）新增/更新原函数差分：`logs/R4/furiko_verify.py`（真实 s4 端点+方形+s4命中窗）、`logs/R4/guil_verify.py`（823A1690 三段盒 12 组）、`logs/R4/ceiling_shape.py`（loader anchor+18 真实对象×3偏移），并保留 R3 `blade_verify.py`/`floor_verify.py`/`ceiling_verify.py` 与 `player_r3` 重编回归。新合法按键与首差见 `logs/R4/REPORT.md`：s4/s6 新带 10/10、第一章困难 entry/clear 双验证。剩余估算重点仍为 COVERAGE 表中 ironMaiden/rotateNeedle/bell/chandelier/PushBox/hammer/attackSwitch/clockHand/SearchLight/searchSwitch/menuSwitch/setItem/Rock/balance/diffusionFloor/piano/viscera 及 ceiling 伤害 raw 数据页。

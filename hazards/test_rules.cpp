@@ -269,6 +269,37 @@ static void trajectories(){
         Object zero=g;zero.speed=0;zero.gTick=-1;stage20::GuillotineDrive::configure(zero);
         auto z0=Mechanisms::bladeEnd(zero,0),z1=Mechanisms::bladeEnd(zero,90);
         assert(std::abs(z0.first-z1.first)<1e-4f&&std::abs(z0.second-z1.second)<1e-4f);
+        // 823A1690 hit geometry is three axis-aligned boxes near the tip:
+        // main 20x20 at R(0,len+36), side 10x10 at R(+-18,len+32).
+        Object bx{};bx.kind=Kind::SwingBlade;bx.x=100;bx.y=200;bx.extent=24;
+        bx.amplitude=0;bx.speed=1;bx.phase=0;
+        stage20::GuillotineDrive::configure(bx);
+        auto bs=stage20::GuillotineDrive::boxes(bx,0);
+        assert(std::abs(bs[1].x1-90)<1e-3f&&std::abs(bs[1].x2-110)<1e-3f);
+        assert(std::abs(bs[1].y1-250)<1e-3f&&std::abs(bs[1].y2-270)<1e-3f);
+        assert(std::abs(bs[0].x1-77)<1e-3f&&std::abs(bs[0].x2-87)<1e-3f);
+        assert(std::abs(bs[0].y1-251)<1e-3f&&std::abs(bs[0].y2-261)<1e-3f);
+        assert(std::abs(bs[2].x1-113)<1e-3f&&std::abs(bs[2].x2-123)<1e-3f);
+        bx.phase=1;bx.amplitude=40;bx.gTick=-1;
+        stage20::GuillotineDrive::configure(bx);
+        auto rot=stage20::GuillotineDrive::boxes(bx,0);
+        float ca=std::cos(bx.gAngle),sa=std::sin(bx.gAngle);
+        float cx=100+60*sa,cy=200+60*ca;
+        assert(std::abs((rot[1].x1+rot[1].x2)*.5f-cx)<1e-3f);
+        assert(std::abs((rot[1].y1+rot[1].y2)*.5f-cy)<1e-3f);
+        // Production strike uses those three boxes instead of the old
+        // pivot-to-endpoint line segment.
+        bx.phase=0;bx.amplitude=0;bx.gTick=-1;stage20::GuillotineDrive::configure(bx);
+        Mechanisms probe(stage18::Stage::decode(read("stage00_07_set.dat")));
+        assert(!probe.strikes(bx,0,100,205,36,36)); // shaft only
+        assert(probe.strikes(bx,0,100,256,36,36));
+        bx.x=1648;bx.y=3040;
+        Object f{};f.kind=Kind::Pendulum;f.x=594;f.y=2000;f.type=0;
+        f.extent=96;f.amplitude=35;f.speed=2.5f;f.phase=0;
+        // Real RC1 s4 first diff: tick 229 miss, tick 230 original furiko
+        // square [569.84,593.84]x[2083.23,2107.23] overlaps player body.
+        assert(!probe.strikes(f,229,563.85f,2093.85f,36,36));
+        assert(probe.strikes(f,230,565.5f,2093.29f,36,36));
     }
     // footBreakFloor: bbrock OPD action0 is 4 intact frames + debris frame,
     // each 6 ticks; 82391D58 state 2 accumulates min(contactCount,4)*0.25
@@ -399,7 +430,29 @@ static void trajectories(){
         // position, idle at the ceiling anchor does not.
         auto [ex,ey]=Mechanisms::bladeEnd(e,2000);
         assert(std::abs(ex-e.x)<0.01f);
-        (void)ey;
+        assert(std::abs(ey-(e.y+32+props.list[egypt].ceilPos))<0.2f);
+        // Loader +268 = SET y + anchor (32 Egypt / 40 Guillotine / 0 Pocky),
+        // and 8239DF68/ECD8/F308 boxes around that base plus fall offset.
+        for(auto& c:props.list){
+            if(c.kind==Kind::CeilingBlade||c.kind==Kind::CeilingSpike||c.kind==Kind::FallingCeiling){
+                float by=c.y+stage20::CeilingDrive::anchor(c)+c.ceilPos;
+                auto box=stage20::CeilingDrive::box(c);
+                float hw=c.kind==Kind::FallingCeiling?48.f:c.kind==Kind::CeilingBlade?9.f:8.f;
+                float up=c.kind==Kind::CeilingSpike?64.f:24.f;
+                float dn=c.kind==Kind::CeilingSpike?0.f:4.f;
+                assert(std::abs(box.x1-(c.x-hw))<1e-3f&&std::abs(box.x2-(c.x+hw))<1e-3f);
+                assert(std::abs(box.y1-(by-up))<1e-3f&&std::abs(box.y2-(by+dn))<1e-3f);
+            }
+        }
+        // Real s6 trap @1648,3040 (anchor 40 => base 3080): retracted box
+        // 3056..3084 does not hit a player at y=3004; falling to floor limit
+        // 24 => 3080..3108 hits a player standing on the lower floor y=3104.
+        {
+            Object trap{};trap.kind=Kind::CeilingBlade;trap.x=1648;trap.y=3040;trap.ceilPos=0;
+            assert(!props.strikes(trap,0,1656.03f,3004.46f,36,36));
+            trap.ceilPos=24;
+            assert(props.strikes(trap,1,1648,3104,36,36));
+        }
         assert(checked>=6); // 6 ceilingGuillotine + 3 ceilingPocky per mode
         std::cout<<"ceiling "<<file<<" checked="<<checked<<" PASS\n";
     }

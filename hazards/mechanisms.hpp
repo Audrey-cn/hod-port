@@ -195,6 +195,11 @@ struct GuillotineDrive {
     static void configure(Object& a);
     static void ensure(const Object& a,int tick);
     static std::pair<float,float> endpoint(const Object& a,int tick);
+    // 823A1690 produces three axis-aligned boxes around the blade tip in
+    // original coordinates: center R(0, len+36) half 10, plus R(+-18,
+    // len+32) half 5, with R(u,v)=(u*cos+v*sin, -u*sin+v*cos).
+    struct Box {float x1,y1,x2,y2;};
+    static std::array<Box,3> boxes(const Object& a,int tick);
 };
 // 8239D2B8 shared ceiling trap state machine (ceilingEgypt subtype 0,
 // ceilingGuillotine/ceilingPocky subtype 1).  Original constants: fall
@@ -212,6 +217,10 @@ struct CeilingDrive {
     static int anchor(const Object& a);
     static void arm(Object& a);
     static void advance(Object& a,float limit);
+    // 8239DF68/8239ECD8/8239F308 hit boxes in world space, including the
+    // loader anchor (+32 Egypt, +40 Guillotine, +0 Pocky) and fall offset.
+    struct Box {float x1,y1,x2,y2;};
+    static Box box(const Object& a);
 };
 // footBreakFloor frames from bbrock00..02 action 0: four 6-tick intact
 // frames (24 ticks) then the 6-tick debris frame.  The original 82391D58
@@ -335,11 +344,28 @@ inline std::pair<float,float> GuillotineDrive::endpoint(const Object& a,int tick
     return {std::fma(std::sin(swing),float(a.extent),a.x),
             std::fma(std::sin(swing+halfPi),float(a.extent),a.y)};
 }
+inline std::array<GuillotineDrive::Box,3> GuillotineDrive::boxes(const Object& a,int tick){
+    ensure(a,tick);
+    float c=std::cos(a.gAngle),s=std::sin(a.gAngle),len=float(a.extent);
+    auto center=[&](float u,float v){return std::pair<float,float>{
+        std::fma(u,c,std::fma(v,s,a.x)),std::fma(-u,s,std::fma(v,c,a.y))};};
+    auto square=[&](std::pair<float,float> p,float h)->Box{
+        return {p.first-h,p.second-h,p.first+h,p.second+h};};
+    return {square(center(-18.f,len+32.f),5.f),
+            square(center(0.f,len+36.f),10.f),
+            square(center(18.f,len+32.f),5.f)};
+}
 inline void CeilingDrive::arm(Object& a){a.ceilArmed=true;}
 inline int CeilingDrive::anchor(const Object& a){
     if(a.kind==Kind::FallingCeiling)return 32; // 8239E078
     if(a.kind==Kind::CeilingBlade)return 40;    // 8239EE30
     return 0;                                   // 825F4168 via pocky vtable
+}
+inline CeilingDrive::Box CeilingDrive::box(const Object& a){
+    float bx=a.x,by=a.y+float(anchor(a))+a.ceilPos;
+    if(a.kind==Kind::FallingCeiling)return {bx-48.f,by-24.f,bx+48.f,by+4.f};
+    if(a.kind==Kind::CeilingBlade)return {bx-9.f,by-24.f,bx+9.f,by+4.f};
+    return {bx-8.f,by-64.f,bx+8.f,by};
 }
 inline void CeilingDrive::advance(Object& a,float limit){
     if(limit<0.f)limit=a.ceilLimit>=0.f?a.ceilLimit:144.f;
@@ -562,22 +588,17 @@ struct Mechanisms {
     bool strikes(const Object& a,int tick,float x,float y,int top=36,int height=36)const{
         if(a.kind==Kind::Fire)return pillars[size_t(a.targetX)].hits(x,y,top,height);
         if(a.kind==Kind::CeilingBlade||a.kind==Kind::CeilingSpike||a.kind==Kind::FallingCeiling){
-            auto [xx,yy]=bladeEnd(a,tick);
-            float w=a.kind==Kind::CeilingSpike?10:a.kind==Kind::FallingCeiling?52:22;
-            return std::abs(xx-x)<w && y>yy-36&&y<yy+30;
+            auto b=CeilingDrive::box(a);
+            return x+6>b.x1&&x-6<b.x2&&y-top+height>b.y1&&y-top<b.y2;
         }
         if(a.kind==Kind::SwingBlade){
-            // 823A1690 rotates the blade polygon from pivot (x,y) by the
-            // 0x823A0D68 swing angle with length word4; collide along the
-            // whole segment rather than only its tip.
-            constexpr float halfWidth=18.f;
-            auto [xx,yy]=bladeEnd(a,tick);
-            float bx=x,by=y-top*0.5f;
-            float dx=xx-a.x,dy=yy-a.y;
-            float len2=dx*dx+dy*dy;
-            float t=len2>0?std::clamp(((bx-a.x)*dx+(by-a.y)*dy)/len2,0.f,1.f):0.f;
-            float px=a.x+dx*t, py=a.y+dy*t;
-            return std::hypot(bx-px,by-py)<=halfWidth+6.f;
+            // 823A1690 builds three axis-aligned hit boxes around the blade
+            // tip (main 20x20, two 10x10 side boxes); rotate their centers
+            // by the 823A0D68 swing angle.
+            for(auto& b:GuillotineDrive::boxes(a,tick)){
+                if(x+6>b.x1&&x-6<b.x2&&y-top+height>b.y1&&y-top<b.y2)return true;
+            }
+            return false;
         }
         if(a.kind==Kind::Maiden)return a.start>=0&&(tick-a.start)%150<20&&std::abs(a.x-x)<20&&std::abs(a.y-y)<32;
         if(a.kind==Kind::Rotor){
