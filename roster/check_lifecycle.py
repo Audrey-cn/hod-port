@@ -528,6 +528,39 @@ def cancel_source_probe(data,dlc):
     assert u.mem_read(BASE+OBJ+365,1)==b'\x00'
     return states,stop
 
+def cancel_matrix_probe(data,dlc):
+    """P27 R5: all nine controllers' response to the generic byte365 cancel.
+
+    The original actor active-skill cancel writes byte365 via sub_8249C260.
+    Controllers 0/1/2/7 act on it and close their damage/stop early; timed
+    controllers 3/4/5/6/8 ignore byte365 and keep their own stop schedule.
+    """
+    st,stop=ctrl0_transitions(data,dlc,20)
+    assert st[3]==20 and st[4]==121 and stop==122,(st,stop)
+    st,stop=ctrl1_transitions(data,dlc,20)
+    assert st[3]==31 and stop==43,(st,stop)
+    st,stop,boxes=ctrl2_transitions(data,dlc,20,400)
+    assert st[2]==62 and stop==182,(st,stop)
+    st,stop=ctrl7_transitions(data,dlc,list_at=None,cancel_tick=20,clear_tick=None,max_t=100)
+    assert st[3]==20 and stop==21,(st,stop)
+    actions={3:(0x8254f790,),4:(0x8254fdb0,),5:(0x8254b7f0,),
+             6:(0x82518290,),8:(0x8250a450,0x8250a690)}
+    def timed(h,cancel_tick):
+        o=Lifecycle(Path(data),Path(dlc));o.start(h);stop=None
+        for t in range(1,380):
+            if cancel_tick==t:o.vm.mem_write(BASE+OBJ+365,b'\x01')
+            o.tick=t;o.events=[];o.boxes=[]
+            for fn in actions[h]:o.call(fn)
+            if o.vm.mem_read(BASE+OBJ+23,1)[0] or o.vm.mem_read(BASE+OBJ+364,1)[0]:
+                stop=t;break
+        return stop
+    for h in actions:
+        base=timed(h,None)
+        assert timed(h,20)==base,(h,base,timed(h,20))
+    assert timed(3,None)==153 and timed(4,None)==211 and timed(5,None)==241
+    assert timed(6,None) is None and timed(8,None)==104
+    return {0:122,1:43,2:182,7:21}
+
 def upgrade_source(data,dlc):
     """Original formal skill-select entry -> level lookup arguments.
 
@@ -698,6 +731,9 @@ def main(data,dlc):
     upgrade_source(data,dlc)
     print('PASS P27 R3 upgrade source: formal sub_824501D0 -> sub_823CA6D8 category/row '
           f'args match SWPN(5) 1551/1566/1567 and SOUL(6) 1651/1722; level byte read at data+0x1400 >>4')
+    matrix=cancel_matrix_probe(data,dlc)
+    print('PASS P27 R5 cancel matrix: original byte365 stops responsive controllers early '
+          f'(0={matrix[0]} 1={matrix[1]} 2={matrix[2]} 7={matrix[7]}); 3/4/5/6/8 ignore and keep timed stop 153/211/241/none/104')
     print(f'PASS P27 R3 lifecycle split: non-empty child/node lists, byte365 cancel, '
           f'destroy and fade windows match original/C++ '
           f'(id0 360/258/359 cancel5=120 cancel50=152; id1 223 cancel30=43 cancel60=72; '

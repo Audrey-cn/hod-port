@@ -149,6 +149,200 @@ static void unit(){
             assert(!c.player(0).spells.active.front().cancelPending);
         }
     }
+    // P27 R5: all nine fusions end through the production hurt/death path.
+    // Both seats keep paid MP, shared links clear, responsive controllers
+    // close their damage window, and a recast starts cleanly.
+    {
+        struct Case {int a,b,id;};
+        const Case cases[]={
+            {6,8,0},{0,6,1},{0,1,2},{4,2,3},{2,3,4},
+            {7,6,5},{3,6,6},{4,6,7},{9,6,8},
+        };
+        auto pairFor=[&](int a,int b){
+            roster22::Loadout ga;assert(ga.reset(a));
+            auto p=journey::start(3,false,{a,ga.weaponId(),ga.armorId(),ga.skillId()});
+            Coop t(std::move(p));t.join(b);
+            std::array<Input,2> idle{};
+            for(int n=0;n<20;++n)t.advance(idle);
+            return t;
+        };
+        std::array<Input,2> pin{};
+        auto castDual=[&](Coop& c,int id){
+            pin.fill({});pin[0]=pin[1]=unpack(Union|512,Union|512);
+            c.advance(pin);pin.fill({});
+            const int price=dual25::cost(id);
+            assert(c.links[0].active&&c.links[1].active);
+            assert(c.links[0].action==id&&c.links[1].action==id);
+            assert(c.player(0).mp==100-price&&c.player(1).mp==100-price);
+            assert(!c.player(0).spells.active.empty());
+            const auto& s=c.player(0).spells.active.front();
+            assert(s.family==9&&s.phase==id&&!s.cancelPending);
+            return price;
+        };
+        auto waitAge=[&](Coop& c,int age){
+            int guard=0;
+            while(guard++<300){
+                auto& active=c.player(0).spells.active;
+                if(!active.empty()&&active.front().age>=age)return;
+                std::array<Input,2> idle{};c.advance(idle);
+            }
+            assert(false&&"fusion wave never reached expected age");
+        };
+        for(const auto& k:cases){
+            for(int victim=0;victim<2;++victim){
+                auto c=pairFor(k.a,k.b);
+                const int price=castDual(c,k.id);
+                waitAge(c,50);
+                int before=c.player(victim).hp;
+                if(!victim)c.world.hurt(c.world.foot.x+1,10);
+                else{
+                    {LocalView view(c,1,0,false,0);c.world.hurt(c.world.foot.x+1,10);}
+                }
+                std::array<Input,2> idle{};c.advance(idle);
+                assert(c.player(victim).hp==before-10);
+                assert(!c.links[0].active&&!c.links[1].active);
+                assert(!c.links[0].wait&&!c.links[1].wait);
+                assert(c.player(0).mp==100-price&&c.player(1).mp==100-price);
+                assert(!c.player(0).spells.active.empty());
+                for(const auto& s:c.player(0).spells.active)
+                    if(s.family==9)assert(s.cancelPending);
+            }
+        }
+        for(const auto& k:cases){
+            for(int victim=0;victim<2;++victim){
+                auto c=pairFor(k.a,k.b);
+                const int price=castDual(c,k.id);
+                waitAge(c,50);
+                if(!victim)c.world.hurt(c.world.foot.x+1,400);
+                else{
+                    {LocalView view(c,1,0,false,0);c.world.hurt(c.world.foot.x+1,400);}
+                }
+                assert(c.player(victim).hp==0);
+                std::array<Input,2> idle{};c.advance(idle);
+                assert(!c.links[0].active&&!c.links[1].active);
+                assert(c.player(0).mp==100-price&&c.player(1).mp==100-price);
+                if(!victim)assert(c.player(0).spells.active.empty());
+                else for(const auto& s:c.player(0).spells.active)
+                    if(s.family==9)assert(s.cancelPending);
+                assert(c.links[victim].spirit);
+                assert(c.player(1-victim).hp==303);
+            }
+        }
+        for(const auto& k:cases){
+            auto c=pairFor(k.a,k.b);
+            castDual(c,k.id);
+            waitAge(c,50);
+            c.disconnect(1);
+            assert(!c.links[0].active&&!c.links[1].active&&c.links[1].spirit);
+            for(const auto& s:c.player(0).spells.active)
+                if(s.family==9)assert(s.cancelPending);
+        }
+        for(const auto& k:cases){
+            auto c=pairFor(k.a,k.b);
+            castDual(c,k.id);
+            waitAge(c,50);
+            c.world.hurt(c.world.foot.x+1,10);
+            std::array<Input,2> idle{};
+            c.advance(idle);
+            assert(!c.links[0].active&&!c.links[1].active);
+            for(int n=0;n<20;++n)c.advance(idle);
+            if(k.id==0||k.id==1||k.id==2||k.id==7){
+                int fade=0;
+                while(!c.player(0).spells.active.empty()&&fade++<300)c.advance(idle);
+                assert(c.player(0).spells.active.empty());
+            }
+            c.player(0).mp=c.player(1).mp=100;
+            c.player(0).foot.x=c.player(1).foot.x;
+            c.player(0).foot.y=c.player(1).foot.y;
+            c.player(0).foot.vx=c.player(0).foot.vy=0;
+            c.player(0).foot.grounded=true;
+            for(int n=0;n<13;++n)c.advance(idle); // rebuild 12-tick proximity dwell
+            pin.fill({});pin[0]=pin[1]=unpack(Union|512,Union|512);
+            c.advance(pin);pin.fill({});
+            assert(c.links[0].active&&c.links[1].active);
+            assert(c.player(0).spells.serial==2);
+            assert(c.player(0).mp==100-dual25::cost(k.id));
+            bool fresh=false;
+            for(const auto& s:c.player(0).spells.active)if(s.family==9){
+                if(s.serial==2){fresh=true;assert(s.phase==k.id&&!s.cancelPending);}
+                else assert(s.cancelPending);
+            }
+            assert(fresh);
+        }
+        // In-simulation hurt during Coop::advance (real enemy body contact
+        // on chapter 3 ya_skl) cancels the shared wave on that same tick,
+        // not one tick later.
+        for(const auto& k:cases){
+            for(int victim=0;victim<2;++victim){
+                auto c=pairFor(k.a,k.b);
+                castDual(c,k.id);
+                waitAge(c,50);
+                auto& foot=c.player(victim).foot;
+                auto& foe=c.world.others.active[7];
+                assert(foe.visible&&foe.hp>0&&foe.hitbox.w>0&&foe.hitbox.h>0);
+                foot.x=foe.x;foot.y=foe.y;foot.vx=foot.vy=0;foot.grounded=true;
+                const int hp=c.player(victim).hp;
+                std::array<Input,2> idle{};
+                c.advance(idle);
+                assert(c.player(victim).hp<hp);
+                assert(!c.links[0].active&&!c.links[1].active);
+                assert(!c.links[0].wait&&!c.links[1].wait);
+                for(const auto& s:c.player(0).spells.active)
+                    if(s.family==9)assert(s.cancelPending);
+            }
+        }
+        // Six-seat summary: production hurt on one pair only cancels that
+        // pair's wave; the other two pairs, all MP and the shared digest stay
+        // consistent across every LocalView seat.
+        {
+            auto c=base;
+            std::array<Input,6> all{};all.fill(unpack(Union|512,Union|512));
+            c.advance(all);all.fill({});
+            for(int i=0;i<6;++i)assert(c.links[i].active&&c.player(i).mp==40);
+            assert(c.player(2).spells.serial==1&&c.player(4).spells.serial==1);
+            auto& foe=c.world.others.active[7];
+            c.world.foot.x=foe.x;c.world.foot.y=foe.y;
+            c.world.foot.vx=c.world.foot.vy=0;c.world.foot.grounded=true;
+            const int before=c.player(0).hp;
+            c.advance(all);
+            assert(c.player(0).hp<before);
+            assert(!c.links[0].active&&!c.links[1].active);
+            assert(c.links[2].active&&c.links[3].active);
+            assert(c.links[4].active&&c.links[5].active);
+            for(const auto& s:c.player(0).spells.active)
+                if(s.family==9)assert(s.cancelPending);
+            for(int i=0;i<6;++i)assert(c.player(i).mp==40);
+            assert(!c.player(0).spells.active.empty());
+            assert(!c.player(2).spells.active.empty()&&!c.player(2).spells.active.front().cancelPending);
+            assert(!c.player(4).spells.active.empty()&&!c.player(4).spells.active.front().cancelPending);
+            const auto digest=c.digest();
+            auto copy=c;assert(copy.digest()==digest);
+            for(int i=0;i<6;++i){
+                {LocalView view(c,i,i%3,false,99);}
+                assert(c.digest()==digest);
+            }
+        }
+        // Original controller cancel response: 0/1/2 close damage when the
+        // controller processes byte365; 3/4/5/6/8 ignore it and keep timing.
+        for(const auto& k:cases){
+            auto c=pairFor(k.a,k.b);
+            castDual(c,k.id);
+            const int readyAge=(k.id==0?80:k.id==1?85:k.id==2?115:k.id==7?50:k.id==8?55:120);
+            waitAge(c,readyAge);
+            bool hadDamage=c.player(0).spells.active.front().canHit();
+            std::array<Input,2> idle{};
+            c.world.hurt(c.world.foot.x+1,10);
+            c.advance(idle);
+            if(k.id==0||k.id==1||k.id==2){
+                assert(hadDamage);
+                assert(!c.player(0).spells.active.empty());
+                assert(!c.player(0).spells.active.front().canHit());
+            }
+            int guard=0;
+            while(!c.player(0).spells.active.empty()&&guard++<400)c.advance(idle);
+            assert(c.player(0).spells.active.empty());
+        }
+    }
     {
         auto c=base;
         c.player(5).hp=0;in.fill({});
