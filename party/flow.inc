@@ -8,6 +8,10 @@
     std::array<Link,6> links{};
     static constexpr int readyTicks=12;
     std::array<std::array<unsigned char,6>,6> proximity{};
+    // P27 R4: previous-tick HP for hurt/interruption detection of active
+    // pair actions. Derived from authoritative actor state, not input.
+    std::array<int,6> seenHp{};
+    bool seenHpSet=false;
     const Avatar& readSeat(int i)const{
         return i?members.at(size_t(i)-1).hero:static_cast<const Avatar&>(world);
     }
@@ -38,20 +42,34 @@
         return best;
     }
 private:
-    void cancel(int i){
+    // P27 R4: original external cancel is the generic active-skill cancel
+    // path (sub_82487E28 lookup by handle -> virtual +92 sub_8249C260 ->
+    // byte365). The port cannot cancel only the leader link: either seat in
+    // the pair may own the shared controller in the wire order.
+    void releaseWave(int i){
+        if(i<0||i>=int(size()))return;
+        for(auto& shot:player(i).spells.active)
+            if(shot.family==9&&shot.phase==2&&!shot.cancelPending)shot.cancel();
+    }
+    void resetLink(int i){
         auto& l=links[i];
-        // The wave controller has no autonomous stop. Release the leader's
-        // wave when this pair unlocks or breaks. Other effects can outlive it.
-        if(l.action==2){
-            for(auto& shot:player(i).spells.active)
-                if(shot.family==9&&shot.phase==2&&!shot.cancelPending)shot.cancel();
-        }
         l.request=-1;l.wait=0;l.partner=-1;l.active=0;l.action=-1;l.approach=0;l.from=l.to=0;
+    }
+    void cancel(int i){
+        const int partner=links[i].partner;
+        if(links[i].action==2){releaseWave(i);releaseWave(partner);}
+        resetLink(i);
+    }
+    void breakPair(int i){
+        const int partner=links[i].partner;
+        cancel(i);
+        if(partner>=0&&partner<int(size()))cancel(partner);
     }
     void fall(int i){
         auto& a=player(i);auto& l=links[i];
         if(a.hp||l.spirit)return;
         for(int k=0;k<int(size());++k)if(links[k].partner==i||links[k].request==i)cancel(k);
+        if(l.action==2){releaseWave(i);releaseWave(l.partner);}
         l=Link{};l.spirit=true;l.transition=120;l.graveX=a.foot.x;l.graveY=a.foot.y;
         a.attack=-1;a.stagger=a.slide=a.dash=a.land=a.age=a.anim=0;a.crouch=false;a.anim=7;
         a.foot.vx=a.foot.vy=0;a.spells.active.clear();a.immune=0;a.skeletonHp=0;
@@ -80,12 +98,16 @@ private:
         auto& a=player(i);auto& b=player(k);
         int id=dual25::select(a.gear.hero,b.gear.hero),price=dual25::cost(id);
         if(!inReach(i,k)||a.mp<price||b.mp<price)return false;
+        // P27 R4: release any previous wave owned by either seat before the
+        // new cast, so a repeated id2 cast fades the old wave rather than
+        // canceling the newly spawned one during link setup.
+        releaseWave(i);releaseWave(k);
         int dir=a.foot.x==b.foot.x?a.dir:a.foot.x<b.foot.x?1:-1;
         if(!dual25::cast(a.spells,id,a.foot.x,a.foot.y-20,dir,a.gear.hero))return false;
         a.dir=dir;b.dir=a.foot.x==b.foot.x?dir:-dir;
         a.mp-=price;b.mp-=price;
         for(int n:{i,k}){
-            cancel(n);auto& l=links[n];l.action=id;l.active=dual25::duration(id);
+            resetLink(n);auto& l=links[n];l.action=id;l.active=dual25::duration(id);
             l.partner=n==i?k:i;player(n).events|=UnionCue;
         }
         auto& response=links[k];
@@ -100,10 +122,28 @@ private:
     }
     void prepare(std::array<Input,6>& in){
         int count=int(size());
+        if(!seenHpSet){
+            for(int i=0;i<count;++i)seenHp[i]=player(i).hp;
+            seenHpSet=true;
+        }
         for(int i=0;i<count;++i){player(i).events=0;fall(i);}
+        // P27 R4: interruption (damage/stagger/action change) or a partner
+        // who fell/disconnected releases both links and the pair's wave.
+        for(int i=0;i<count;++i)if(links[i].active){
+            auto& a=player(i);
+            const int p=links[i].partner;
+            bool interrupt=a.hp<=0||a.stagger>0||a.slide||a.dash||a.land||a.crouch||
+                           a.attack>=0||a.hp<seenHp[i];
+            if(p>=0&&p<count){
+                auto& b=player(p);
+                interrupt=interrupt||b.hp<=0||b.stagger>0||b.slide||b.dash||b.land||
+                          b.crouch||b.attack>=0||b.hp<seenHp[p]||links[p].spirit;
+            }
+            if(interrupt)breakPair(i);
+        }
         for(int i=0;i<count;++i){
             auto& l=links[i];
-            if(l.active&&!--l.active)cancel(i);
+            if(l.active&&!--l.active)breakPair(i);
             // SOMA 830A9CD8 leaves state 34 on a new button edge.
             if(l.wait&&(!inReach(i,l.request)||in[i].pressed)){
                 cancel(i);in[i].pressed&=~unsigned(Union);
@@ -131,6 +171,7 @@ private:
             else{links[i].request=k;links[i].wait=1;links[i].action=id;player(i).events|=UnionCue;}
         }
         for(int i=0;i<count;++i)if(links[i].wait||links[i].active)in[i]={};
+        for(int i=0;i<count;++i)seenHp[i]=player(i).hp;
     }
     void skeleton(int i,Input in){
         // Uses the same terrain, platforms and hostile hit processing. Never
@@ -198,3 +239,15 @@ private:
         }
     }
 public:
+    // P27 R4 integration hook: a peer leaving/disconnecting cancels every
+    // shared effect involving that seat and drops its links. The transport
+    // layer (app/lan, out of this worktree) owns the actual seat lifecycle.
+    void disconnect(int i){
+        if(i<0||i>=int(size()))return;
+        for(int k=0;k<int(size());++k)
+            if(k==i||links[k].partner==i||links[k].request==i)cancel(k);
+        auto& l=links[i];
+        l=Link{};
+        l.spirit=true;l.transition=120;
+        l.graveX=player(i).foot.x;l.graveY=player(i).foot.y;
+    }
