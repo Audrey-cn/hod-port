@@ -46,6 +46,10 @@ constexpr int rowOf(const T (&table)[N],int id){
 // process. No pointers into the Play instance survive rollback or a copy.
 class Loadout {
     int w_=-1,a_=-1,s_=-1;
+    // P27: selected skill upgrade tier. Original shared emitter
+    // sub_8252B158 reads byte 158; DLC shot modules read field 516.
+    // 0 keeps the P26 launch.
+    int level_=0;
     template<class T,std::size_t N,class Allowed>
     static bool rotate(int& slot,const T (&table)[N],int delta,Allowed allow){
         int i=rotateIndex(slot,static_cast<int>(N),delta,[&](int n){return allow(table[n]);});
@@ -74,8 +78,13 @@ public:
         }else if(w<0||a<0||s<0||!can(index,weapons[w])||!can(index,guards[a])||!can(index,skills[s])){
             return false;
         }
-        hero=index;w_=w;a_=a;s_=s;cooldown=0;
+        hero=index;w_=w;a_=a;s_=s;cooldown=0;level_=0;
         return true;
+    }
+    int skillLevel()const{return level_;}
+    bool setSkillLevel(int level){
+        if(level<0||level>8)return false;
+        level_=level;return true;
     }
     bool reset(int index){
         if(index<0||index>=size())return false;
@@ -150,6 +159,7 @@ public:
         auto h=mix(UINT64_C(14695981039346656037),static_cast<std::uint32_t>(contentHash>>32));
         h=mix(h,static_cast<std::uint32_t>(contentHash));
         for(int n:{hero,weaponId(),armorId(),skillId(),cooldown})h=mix(h,static_cast<std::uint32_t>(n));
+        if(level_){h=mix(h,UINT32_C(0x534C564C));h=mix(h,static_cast<std::uint32_t>(level_));}
         return h;
     }
 };
