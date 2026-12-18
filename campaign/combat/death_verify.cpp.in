@@ -1,0 +1,197 @@
+#include "probe.hpp"
+#include "select.hpp"
+#include <simde/x86/sse2.h>
+#include <vector>
+#include <cstring>
+#include <bit>
+#include <array>
+#define REX_LOAD_VECTOR(a) load_vec(a)
+#define REX_STORE_VECTOR(a,v) store_vec(a,v)
+namespace {
+constexpr uint32_t obj=0x100;
+inline simde__m128i load_vec(uint32_t a){
+    alignas(16) uint8_t t[16]; for(int i=0;i<16;++i)t[i]=load<uint8_t>(a+i);
+    return simde_mm_load_si128((simde__m128i*)t);
+}
+inline void store_vec(uint32_t a,simde__m128i v){
+    alignas(16) uint8_t t[16]; simde_mm_store_si128((simde__m128i*)t,v);
+    for(int i=0;i<16;++i)put<uint8_t>(a+i,t[i]);
+}
+const uint8_t VectorMaskL[16]={0x0F,0x0E,0x0D,0x0C,0x0B,0x0A,0x09,0x08,0x07,0x06,0x05,0x04,0x03,0x02,0x01,0x00};
+void __savegprlr_18(PPCContext&,uint8_t*){}
+void __restgprlr_18(PPCContext&,uint8_t*){}
+void __savegprlr_19(PPCContext&,uint8_t*){}
+void __restgprlr_19(PPCContext&,uint8_t*){}
+void __savegprlr_21(PPCContext&,uint8_t*){}
+void __restgprlr_21(PPCContext&,uint8_t*){}
+void __savegprlr_22(PPCContext&,uint8_t*){}
+void __restgprlr_22(PPCContext&,uint8_t*){}
+void __savegprlr_25(PPCContext&,uint8_t*){}
+void __restgprlr_25(PPCContext&,uint8_t*){}
+void __savegprlr_28(PPCContext&,uint8_t*){}
+void __restgprlr_28(PPCContext&,uint8_t*){}
+void __savegprlr_30(PPCContext&,uint8_t*){}
+void __restgprlr_30(PPCContext&,uint8_t*){}
+void __savefpr_24(PPCContext&,uint8_t*){}
+void __restfpr_24(PPCContext&,uint8_t*){}
+void __savefpr_28(PPCContext&,uint8_t*){}
+void __restfpr_28(PPCContext&,uint8_t*){}
+void ppc_trap(PPCContext&,uint8_t*,int){fprintf(stderr,"TRAP\n");std::abort();}
+float g_tx=0,g_ty=0,g_bbb88=0;
+uint32_t g_rngv[64]; int g_rng_i=0,g_rng_n=0;
+int g_gate=1,g_fast=0;
+int g_len=0; int g_state=0;
+struct Call {int state; float dur;};
+Call g_calls[4];
+void sub_822C4938(PPCContext& c,uint8_t*){c.r3.u64=1;}
+void sub_822C4CF8(PPCContext& c,uint8_t*){c.r3.u64=0x4000;}
+void sub_822B9C70(PPCContext& c,uint8_t*){c.r3.u64=1;}
+void sub_822C4C38(PPCContext& c,uint8_t*){set(c.r3.u32,g_tx);set(c.r3.u32+4,g_ty);}
+void sub_822C4BE0(PPCContext& c,uint8_t*){c.r3.u64=g_gate;}
+void sub_822BCB88(PPCContext&,uint8_t*){}
+void sub_822C3198(PPCContext&,uint8_t*){}
+void sub_822BBB88(PPCContext& c,uint8_t*){c.f1.f64=g_bbb88;}
+void sub_822BBB20(PPCContext& c,uint8_t*){c.f1.f64=0;}
+void sub_8228E530(PPCContext&,uint8_t*){}
+void sub_823C3150(PPCContext& c,uint8_t*){c.r3.u64=0;}
+void sub_825C09A8(PPCContext& c,uint8_t*){c.r3.u64=0x7000;}
+void sub_8243F6D0(PPCContext& c,uint8_t*){c.r3.u64=1;}
+void sub_82441B00(PPCContext& c,uint8_t*){c.r3.u64=g_gate?1:0;}
+void sub_82441F48(PPCContext& c,uint8_t*){c.r3.u64=1;}
+void sub_82340028(PPCContext& c,uint8_t*){set(c.r3.u32,0);set(c.r3.u32+4,0);}
+void sub_822BC028(PPCContext& c,uint8_t*){
+    if(g_len<4)g_calls[g_len++]={(int)c.r4.s32,(float)c.f1.f64};
+    g_state=c.r4.s32;
+}
+void sub_82440E68(PPCContext& c,uint8_t*){c.r3.u64=0;}
+void sub_82440F20(PPCContext& c,uint8_t*){c.f1.f64=1.0;}
+void sub_82440B70(PPCContext&,uint8_t*){}
+void sub_8243F648(PPCContext& c,uint8_t*){set(c.r3.u32,0);set(c.r3.u32+4,0);}
+void sub_82441518(PPCContext&,uint8_t*){}
+void sub_825C07C8(PPCContext&,uint8_t*){}
+void sub_82599F08(PPCContext&,uint8_t*){}
+void sub_82224210(PPCContext& c,uint8_t*){c.r3.u64=0;}
+void sub_82223348(PPCContext& c,uint8_t*){c.r3.u64=0x2000;}
+void sub_8225CEC0(PPCContext&,uint8_t*){}
+uint32_t next_rng(){return g_rng_i<g_rng_n?g_rngv[g_rng_i++]:0;}
+struct QueueRaw {
+    int i=0;
+    std::uint32_t next(){return i<g_rng_n?g_rngv[i++]:0;}
+};
+}
+#undef REX_CALL_INDIRECT_FUNC
+#define REX_CALL_INDIRECT_FUNC(v) do{ if((v)==0x8888) ctx.r3.u64=next_rng(); else { fprintf(stderr,"INDIRECT %#x\n",(unsigned)(v)); std::abort(); } }while(0)
+#undef REX_FUNC_PROLOGUE
+#define REX_FUNC_PROLOGUE()
+void sub_822BC260(PPCContext&,uint8_t*);
+/* DEATH_FUNC */
+#include "probe_setup.hpp"
+static void loadImage(){
+    FILE* f=fopen(TU2_IMAGE,"rb"); assert(f);
+    auto range=[&](uint32_t lo,uint32_t hi){
+        fseek(f,long(lo-0x82000000),SEEK_SET);
+        std::vector<uint8_t> b(hi-lo); assert(fread(b.data(),1,b.size(),f)==b.size());
+        for(size_t i=0;i<b.size();++i)constants.emplace(lo+i,b[i]);
+    };
+    range(0x82100000,0x82200000);
+    fclose(f);
+    for(int i=0;i<8;++i){constants.emplace(0x8291d918+i,0);constants.emplace(0x8292d918+i,0);}
+}
+struct Case {
+    float bx,by,tx,ty,bbb88;
+    float timer,hp,maxHp,dt;
+    int qidx;
+    std::array<uint32_t,6> queue;
+    bool b64244,active,gate,fast;
+    int rngN;
+    std::uint32_t rng[24];
+};
+static bool compareCase(const Case& t,int no){
+    setup(); std::fill(mem.begin(),mem.end(),0);
+    put<uint32_t>(0x7000,0x7100); put<uint32_t>(0x7100,0x7100); put<uint32_t>(0x7100+16,0x8888);
+    put<uint32_t>(obj,0x82000000);
+    set(obj+88,t.bx); set(obj+92,t.by);
+    put<uint32_t>(obj+62372,1);
+    put<uint32_t>(obj+64184,3);
+    set(obj+64180,t.timer);
+    set(obj+152,t.hp); set(obj+64192,t.maxHp);
+    put<uint32_t>(obj+64228,uint32_t(t.qidx));
+    for(int i=0;i<6;++i)put<uint32_t>(obj+64204+4*i,t.queue[i]);
+    put<uint8_t>(obj+64244,t.b64244?1:0);
+    put<uint8_t>(obj+62392,t.active?1:0);
+    set(obj+120,t.active?1.f:0.f);
+    set(obj+64264,0); set(obj+64276,0);
+    put<uint8_t>(0x2000+4036,t.fast?1:0);
+    g_tx=t.tx;g_ty=t.ty;g_bbb88=t.bbb88;
+    g_gate=t.gate?1:0;g_fast=t.fast?1:0;
+    g_rng_n=t.rngN;g_rng_i=0;for(int i=0;i<t.rngN;++i)g_rngv[i]=t.rng[i];
+    g_len=0;g_state=0;
+    PPCContext ctx{};ctx.r1.u64=0xfe00;ctx.r3.u64=obj;ctx.f1.f64=t.dt;ctx.f30.f64=t.dt;
+    sub_822BC260(ctx,nullptr);
+    int o_state=g_len?g_state:0;
+    float o_timer=get(obj+64180);
+    int o_qidx=int(load<uint32_t>(obj+64228));
+    std::array<uint32_t,6> o_queue{};
+    for(int i=0;i<6;++i)o_queue[i]=load<uint32_t>(obj+64204+4*i);
+    int o_draws=g_rng_i;
+    raid23::DeathSelection::State s;
+    s.qidx=t.qidx;s.timer=t.timer;s.queue=t.queue;
+    raid23::DeathSelection::Inputs in;
+    in.bx=t.bx;in.by=t.by;in.tx=t.tx;in.ty=t.ty;in.b64244=t.b64244;
+    in.active=t.active;in.gate=t.gate;in.targetMatch=true;in.fast=t.fast;
+    in.hp=t.hp;in.maxHp=t.maxHp;in.bbb88=t.bbb88;
+    QueueRaw qr; qr.i=0;
+    auto m=raid23::DeathSelection::step(s,in,t.dt,qr);
+    bool ok=(m.state==o_state)&&(s.qidx==o_qidx)&&(std::bit_cast<uint32_t>(s.timer)==std::bit_cast<uint32_t>(o_timer))
+        &&(m.draws==o_draws)&&s.queue==o_queue;
+    if(!ok){
+        fprintf(stderr,"death mismatch case=%d b=%d act=%d gate=%d fast=%d bx=%g by=%g tx=%g ty=%g tim=%g qidx=%d val=%u rng0=%#x\n",
+            no,t.b64244,t.active,t.gate,t.fast,t.bx,t.by,t.tx,t.ty,t.timer,t.qidx,t.queue[t.qidx],t.rng[0]);
+        fprintf(stderr," orig state=%d qidx=%d timer=%g draws=%d queue=",o_state,o_qidx,o_timer,o_draws);
+        for(int i=0;i<6;++i)fprintf(stderr,"%u,",o_queue[i]);
+        fprintf(stderr,"\n model state=%d qidx=%d timer=%g draws=%d queue=",m.state,s.qidx,s.timer,m.draws);
+        for(int i=0;i<6;++i)fprintf(stderr,"%u,",s.queue[i]);
+        fprintf(stderr,"\n");
+    }
+    return ok;
+}
+int main(){
+    loadImage();
+    int total=0;
+    // Preset-queue grid (no shuffle draws).
+    const float xs[4]={1000,1050,1130,1400};
+    const float ys[4]={400,490,500,540};
+    for(int val=0;val<7;++val)
+    for(int qidx=1;qidx<6;++qidx)
+    for(int b=0;b<2;++b)
+    for(int active=0;active<2;++active)
+    for(int gate=0;gate<2;++gate){
+        for(int g=0;g<8;++g){
+            Case c{};
+            c.bx=1000;c.by=500;c.tx=xs[g%4];c.ty=ys[(g/4)%4];c.bbb88=(g<4)?400:600;
+            c.timer=(g==0)?0.5f:1.05f;c.hp=100;c.maxHp=100;c.dt=1.0f/60.f;
+            c.qidx=qidx;c.queue={0,1,2,3,4,5};c.queue[qidx]=uint32_t(val);
+            c.b64244=b;c.active=active;c.gate=gate;c.fast=0;
+            c.rngN=4;c.rng[0]=0x12345678;c.rng[1]=0x9abcdef0;c.rng[2]=0x55aa33cc;c.rng[3]=0x01020304;
+            if(!compareCase(c,total++))return 1;
+        }
+    }
+    // Queue initialization/shuffle grid (qidx=0) plus first decision.
+    std::uint32_t seeds[]={0,1,2,3,4,5,0x01020304,0xdeadbeef,0x7fffffff,0xffffffff,0x12345678,0xabcdef01};
+    for(std::uint32_t seed:seeds)
+    for(int fr=0;fr<2;++fr)
+    for(int fast=0;fast<2;++fast)
+    for(int b=0;b<2;++b){
+        for(int g=0;g<8;++g){
+            Case c{};
+            c.bx=1000;c.by=500;c.tx=xs[g%4];c.ty=ys[(g/4)%4];c.bbb88=(g<4)?400:600;
+            c.timer=1.1f;c.hp=fr?40:80;c.maxHp=100;c.dt=1.0f/60.f;
+            c.qidx=0;c.queue={0,1,2,3,4,5};
+            c.b64244=b;c.active=1;c.gate=1;c.fast=fast;
+            c.rngN=12;
+            for(int i=0;i<12;++i)c.rng[i]=seed*(0x9e3779b1u+i*2)+0x13579bdfu+i;
+            if(!compareCase(c,total++))return 1;
+        }
+    }
+    printf("PASS death selection grid=%d\n",total);
+}

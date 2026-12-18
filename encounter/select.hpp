@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdint>
 #include <bit>
+#include <array>
 #include "rng.hpp"
 
 namespace raid23 {
@@ -391,4 +392,129 @@ struct LastSelection {
         return nxt;
     }
 };
+// Death (stage 4) selection model recovered from TU2 sub_822BC260 (state 1
+// attack queue + precondition gates) and sub_822BC028 (state transition).
+// The body is compared against the original PPC function by
+// campaign/combat/death_verify.py. The queue starts as 0..count-1 and is
+// transposed count times with raw RNG draws modulo count; count is 6 when the
+// fast flag is set or hp <= half, otherwise 5. Every selection waits for the
+// 1.0 s decision timer, consumes one raw draw and passes only when
+// (draw>>8) % ((b64244?6:5)-1) != 0. Values 0..5 map to states 4,5,6,7(if
+// |tx-bx|<128),8(if active and geometric gate),9; b64244 selects the event
+// variant used by sub_822BBB88.
+struct DeathSelection {
+    struct State {
+        std::array<std::uint32_t,6> queue={0,1,2,3,4,5};
+        int qidx=0;
+        float timer=0.f;
+    };
+    struct Inputs {
+        float bx=0,by=0,tx=0,ty=0;
+        bool b64244=false;      // object+64244 event bit
+        bool active=false;      // object+62392
+        bool gate=true;
+        bool targetMatch=true;  // entity id / direction precondition
+        bool fast=false;        // session+4036
+        float hp=1.f,maxHp=1.f;
+        float bbb88=0.f;        // sub_822BBB88() result for b64244 branch
+    };
+    struct Output {
+        int state=0;            // next attack state 4..9, 0 = none
+        bool selected=false;
+        int draws=0;
+    };
+    template<class R>
+    static Output step(State& s,const Inputs& in,float dt,R& rng){
+        Output o;
+        s.timer+=dt;
+        if(s.qidx==0){
+            int count=(in.fast||in.hp<=in.maxHp*0.5f)?6:5;
+            for(int i=0;i<count;++i)s.queue[i]=std::uint32_t(i);
+            for(int i=0;i<count;++i){
+                std::uint32_t raw=SelectRng::next(rng);++o.draws;
+                int rem=int(raw%std::uint32_t(count));
+                std::swap(s.queue[i],s.queue[rem]);
+            }
+            s.qidx=count-1;
+        }
+        if(!in.targetMatch)return o;
+        if(!(s.timer>1.0f))return o;
+        s.timer=0.f;
+        std::uint32_t raw=SelectRng::next(rng);++o.draws;
+        int div=(in.b64244?6:5)-1;
+        if(((raw>>8)%std::uint32_t(div))==0)return o;
+        if(!in.gate)return o;
+        std::uint32_t val=s.queue[s.qidx];
+        int nxt=0;
+        if(val==0)nxt=4;
+        else if(val==1)nxt=5;
+        else if(val==2)nxt=6;
+        else if(val==3){
+            if(std::fabs(in.tx-in.bx)<128.f)nxt=7;
+        }else if(val==4){
+            if(in.active){
+                if(!in.b64244){
+                    if(in.ty>in.by&&std::fabs(in.tx-in.bx)>32.f)nxt=8;
+                }else{
+                    if(in.bbb88>in.by&&std::fabs(in.ty-in.by)>32.f)nxt=8;
+                }
+            }
+        }else if(val==5)nxt=9;
+        if(nxt){
+            --s.qidx;
+            o.state=nxt;o.selected=true;
+        }
+        return o;
+    }
+};
+
+// Brau (stage 3) pattern selection model recovered from TU2 sub_8226AD30
+// (phase 0..2 dispatcher) and sub_82269360 (state/fire setup; gate-clear
+// branch). Phase 0 sets animation state 3; phase 1 rolls the 0..2 pattern
+// with intRange(0,1000)%3, fills the 20-entry random table with
+// intRange(0,1000) and sets animation state 4..6; phase 2 rolls
+// intRange(0,2) to choose state 2 or 1. The model matches the original PPC
+// bodies in campaign/combat/brau_verify.py for the gate-clear branch.
+struct BrauSelection {
+    struct State {
+        int phase=0;        // object+62624
+        int pattern=0;      // object+62780
+        int animState=0;    // object+62372
+        float timer=0.f;    // object+62588
+        int table[20]={};   // object+62824 random offsets
+    };
+    struct Inputs {
+        bool byte62384=false; // object+62384
+    };
+    struct Output {
+        bool selected=false;
+        int pattern=-1;
+        int state=0;
+        int draws=0;
+    };
+    template<class R>
+    static Output step(State& s,const Inputs& in,R& rng){
+        Output o;
+        if(s.phase==0){
+            if(s.timer>0.f)return o;
+            s.animState=in.byte62384?7:3;
+            s.phase=1;
+            return o;
+        }
+        if(s.phase==1){
+            if(s.timer>0.f)return o;
+            int roll=rng.intRange(0,1000)%3;++o.draws;
+            for(int i=0;i<20;++i){s.table[i]=rng.intRange(0,1000);++o.draws;}
+            s.animState=in.byte62384?7:(4+roll);s.phase=2;
+            o.selected=true;o.pattern=roll;o.state=s.animState;
+            return o;
+        }
+        s.phase=0;
+        int r=rng.intRange(0,2);++o.draws;
+        s.animState=in.byte62384?7:((r==0)?2:1);
+        o.state=s.animState;
+        return o;
+    }
+};
+
 }

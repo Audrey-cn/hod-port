@@ -290,6 +290,18 @@ void verifyBurst(Encounter& e,const Terrain& map,Point inside,Point out,int mode
                actionTotalTicks(*desc)==d && desc->trigger==trigger &&
                desc->shot==kind && desc->burst==e.castBurst);
         VERIFY(seq/3==e.form && seq%3==desc->visual);
+    }else if(e.rule->selector==Selector::Death){
+        const auto* desc=deathDescForState(e.selected);
+        VERIFY(desc && desc->handler==e.handler && desc->anim==e.anim &&
+               actionTotalTicks(*desc)==d && desc->trigger==trigger &&
+               desc->shot==kind && desc->burst==e.castBurst);
+        VERIFY(seq/3==e.form && seq%3==desc->visual);
+    }else if(e.rule->selector==Selector::Brau){
+        const auto* desc=brauDescForPattern(e.selected);
+        VERIFY(desc && desc->handler==e.handler && desc->anim==e.anim &&
+               actionTotalTicks(*desc)==d && desc->trigger==trigger &&
+               desc->shot==kind && desc->burst==e.castBurst);
+        VERIFY(seq/3==e.form && seq%3==desc->visual);
     }else{
         VERIFY(seq==e.form*3+mode);
     }
@@ -337,7 +349,7 @@ void verifyBurst(Encounter& e,const Terrain& map,Point inside,Point out,int mode
                 ++consumed;
             }
             VERIFY(consumed==expected);
-            traceBolts(e,map,inside);
+            if(expected>0)traceBolts(e,map,inside);
             outside(e,map,out);
             ++casts;
             bolts+=consumed;

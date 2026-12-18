@@ -40,6 +40,7 @@ struct ShotSink {
                     float focusX,float focusY,int dir,int arenaLeft,int arenaRight,
                     int arenaTop,Wall wall,int& fired){
         const int n=type==Shot::Aim?1:burst;
+        if(n<=0)return 0;
         const float speed=type==Shot::Aim?3.4f:2.4f;
         const float ax=focusX-ox,ay=focusY-oy;
         const float dist=std::max(1.f,std::sqrt(ax*ax+ay*ay));
