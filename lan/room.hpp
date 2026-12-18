@@ -88,6 +88,11 @@ public:
     // burst backlog (never the full slow-link queue). Returns true when a
     // canonical batch is available for step().
     bool awaitInput(uint32_t timeoutUs);
+    // R6 shared adaptive pacing: true while the room is still accepting
+    // local input turns (Playing, not finishing terminal barriers and not in
+    // a deferred failure drain). Used by mac/app to stop generating lookahead
+    // samples once the world has ended.
+    bool inputOpen() const;
     // Persistent two-phase settlement: prepared on clear, committed after the
     // Commit barrier, applied once by the reward persistence path.
     bool settlement(SettlementRecord& out) const;

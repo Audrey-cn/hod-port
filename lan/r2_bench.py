@@ -79,6 +79,8 @@ async def main():
             'max_seen_debt': max(int(h['max_seen_debt']) for h in hits),
             'sample_age_p99_ms': max(int(h['sample_age_p99_ms']) for h in hits),
             'max_sample_age_ms': max(int(h['max_sample_age_ms']) for h in hits),
+            'apply_age_p99_ms': max(int(h.get('apply_age_p99_ms', 0)) for h in hits),
+            'max_apply_age_ms': max(int(h.get('max_apply_age_ms', 0)) for h in hits),
             'drain_after_peak_ms': max(float(h['drain_after_peak_ms']) for h in hits),
             'blocked_total_ms': max(int(h['blocked_total_ms']) for h in hits),
             'max_blocked_ms': max(int(h['max_blocked_ms']) for h in hits),
@@ -88,7 +90,8 @@ async def main():
         print('RUN ' + ' '.join(f'{k}={row[k]}' for k in row), flush=True)
     if rows_out:
         fields = ['clock_s', 'speed', 'slowest60_us', 'p99_tick_us', 'max_tick_us', 'peak_debt',
-                  'max_seen_debt', 'sample_age_p99_ms', 'drain_after_peak_ms', 'blocked_total_ms',
+                  'max_seen_debt', 'sample_age_p99_ms', 'max_sample_age_ms', 'apply_age_p99_ms',
+                  'max_apply_age_ms', 'drain_after_peak_ms', 'blocked_total_ms',
                   'max_blocked_ms', 'wall_s', 'cpu_s', 'cpu_pct_1core']
         agg = []
         for k in fields:

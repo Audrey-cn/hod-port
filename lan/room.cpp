@@ -1272,6 +1272,11 @@ bool Room::awaitInput(uint32_t timeoutUs){
     });
     return !p->received.empty();
 }
+bool Room::inputOpen() const{
+    if(!p)return false;
+    std::lock_guard lock(p->mutex);
+    return p->status==State::Playing&&!p->finishing.load()&&!p->pendingFailure;
+}
 bool Room::settlement(SettlementRecord& out)const{
     if(!p)return false;
     std::lock_guard lock(p->mutex);

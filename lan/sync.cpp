@@ -74,7 +74,8 @@ int main(int argc,char** argv)try{
     auto next=Clock::now(),begin=next,limit=next+60s;
     bool ready=false,stalled=false,skewed=false;int announced=0,issued=0;
     Pace pace;std::deque<Clock::time_point> sampled;
-    std::vector<uint32_t> tickGapUs,sampleAgeUs;
+    std::vector<Clock::time_point> sampleGenerated;
+    std::vector<uint32_t> tickGapUs,sampleAgeUs,applyAgeUs;
     std::vector<Clock::time_point> tickTimes;
     int maxDebt=0;
     Clock::time_point maxDebtAt{},clearedAfterPeak{};
@@ -113,7 +114,7 @@ int main(int argc,char** argv)try{
         if(overloadActive&&pace.samples.empty()){
             overloadUs+=usBetween(overloadStart,Clock::now());overloadActive=false;
         }
-        if(!pace.full()&&!overloadActive){
+        auto sampleOne=[&]{
             if(stallMs>0&&!stalled&&issued==stallAt&&room.slot()==stallSeat){
                 stalled=true;
                 std::this_thread::sleep_for(std::chrono::milliseconds(stallMs));
@@ -123,10 +124,15 @@ int main(int argc,char** argv)try{
                 std::this_thread::sleep_for(std::chrono::milliseconds(skewMs));
             }
             unsigned edge=0;
-            unsigned down=schedule(room.slot(),issued,edge,late);++issued;
+            unsigned down=schedule(room.slot(),issued,edge,late);
             if(!pace.push(native19::unpack(down,edge)))throw std::runtime_error("pace rejected");
-            sampled.push_back(Clock::now());
-        }else ++overloadFrames;
+            auto now=Clock::now();
+            sampleGenerated.push_back(now);
+            ++issued;
+            sampled.push_back(now);
+        };
+        if(!overloadActive&&pace.canSample(room)) sampleOne();
+        else if(pace.full()||overloadActive) ++overloadFrames;
         auto frameStart=Clock::now();
         uint64_t awaitSpentUs=0;
         for(int burst=0;burst<burstCap&&!pace.samples.empty();++burst){
@@ -158,6 +164,8 @@ int main(int argc,char** argv)try{
                 sampleAgeUs.push_back(uint32_t(usBetween(s,t1)));
             }
             int tick=room.game()->world.ticks;
+            if(tick>=3&&size_t(tick-3)<sampleGenerated.size())
+                applyAgeUs.push_back(uint32_t(usBetween(sampleGenerated[size_t(tick-3)],t1)));
             if(tickTrace)std::cout<<"TRACE seat="<<seat<<" tick="<<tick<<" t_ms="<<(usBetween(begin,t1)/1000)
                                    <<" pace="<<pace.samples.size()<<" burst="<<burst<<std::endl;
             if(!tickTimes.empty())tickGapUs.push_back(uint32_t(usBetween(tickTimes.back(),t1)));
@@ -166,6 +174,12 @@ int main(int argc,char** argv)try{
             if(maxDebt>0&&int(pace.samples.size())>=maxDebt){maxDebtAt=t1;clearedAfterPeak={};}
             if(pace.samples.empty()&&maxDebtAt!=Clock::time_point{}&&clearedAfterPeak==Clock::time_point{})
                 clearedAfterPeak=t1;
+            if(tick<target&&!overloadActive&&pace.adaptive&&pace.samples.empty()){
+                // Adaptive mode keeps one freshly sampled lookahead so the
+                // next canonical turn request is scheduled in this same
+                // display frame (normal/burst behavior unchanged).
+                sampleOne();
+            }
             if(tick==target){
                 auto elapsed=std::chrono::duration<double>(t1-begin).count();
                 auto m=room.timing();
@@ -192,6 +206,8 @@ int main(int argc,char** argv)try{
                          <<" slowest60_us="<<slowest60
                          <<" sample_age_p99_ms="<<(pct(ages,0.99)/1000)
                          <<" max_sample_age_ms="<<(maxAge/1000)
+                         <<" apply_age_p99_ms="<<(pct(applyAgeUs,0.99)/1000)
+                         <<" max_apply_age_ms="<<(applyAgeUs.empty()?0:*std::max_element(applyAgeUs.begin(),applyAgeUs.end())/1000)
                          <<" drain_after_peak_ms="<<drainMs
                          <<" blocked_total_ms="<<(blockedTotalUs/1000)
                          <<" max_blocked_ms="<<(maxBlockedWindowUs/1000)
@@ -199,6 +215,7 @@ int main(int argc,char** argv)try{
                          <<" overload_frames="<<overloadFrames
                          <<" overload_ms="<<((overloadUs+(overloadActive?uint64_t(usBetween(overloadStart,Clock::now())):0))/1000)
                          <<" rejected="<<pace.rejected<<" pace_cap="<<Pace::capacity
+                         <<" adaptive="<<int(pace.adaptive)<<" adaptive_holds="<<pace.adaptive_holds
                          <<std::endl;
                 std::vector<uint32_t> wake,write,rd,wait,sim;
                 std::array<std::vector<uint32_t>,6> arrive,seatRead;
