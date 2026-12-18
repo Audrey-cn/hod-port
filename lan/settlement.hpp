@@ -127,35 +127,109 @@ inline bool decodeSettlement(std::string_view text,SettlementRecord& r){
 // newest). decodeSettlement still parses a single record (v1/v2 compatible) and
 // readSettlementFile returns the newest record, while the journal parser keeps
 // every previously persisted completion so a later game never overwrites an
-// earlier unclaimed record.
-inline bool decodeSettlementJournal(std::string_view text,SettlementRecord& out,std::vector<SettlementRecord>& records){
-    records.clear();
-    std::vector<size_t> starts;
+// earlier unclaimed record. Truncated/corrupt tail bytes never invalidate the
+// complete records before them and are preserved beside the ledger as .bak
+// before any rewrite (atomic temp+rename keeps the old file on write failure).
+inline bool ledgerFieldLine(std::string_view line){
+    size_t eq=line.find('=');
+    if(eq==std::string_view::npos)return false;
+    auto key=line.substr(0,eq);
+    static constexpr std::array<std::string_view,16> keys={
+        "session","stage","hard","ticks","digest","members","claimed","state",
+        "awards","seat","score","opened","loot","slot","earned","x"};
+    for(auto k:keys)if(key==k)return true;
+    return false;
+}
+inline void parseSettlementJournal(std::string_view text,std::vector<SettlementRecord>& records,std::string& corrupt){
+    records.clear();corrupt.clear();
+    std::vector<std::string> blocks;
+    std::string cur;
+    bool inBlock=false;
     size_t p=0;
     while(p<text.size()){
         size_t end=text.find('\n',p);
-        std::string_view line=text.substr(p,end==std::string_view::npos?std::string_view::npos:end-p);
-        if(line=="HOD_SETTLE 1"||line=="HOD_SETTLE 2")starts.push_back(p);
-        if(end==std::string_view::npos)break;
-        p=end+1;
+        size_t len=(end==std::string_view::npos?text.size():end)-p;
+        std::string_view line=text.substr(p,len);
+        bool header=line=="HOD_SETTLE 1"||line=="HOD_SETTLE 2";
+        bool partialHeader=!header&&line.rfind("HOD_SETTLE",0)==0;
+        if(header||partialHeader){
+            if(inBlock){blocks.push_back(cur);cur.clear();}
+            cur.assign(line.data(),line.size());
+            if(end!=std::string_view::npos)cur+='\n';
+            inBlock=true;
+            p=end==std::string_view::npos?text.size():end+1;
+            continue;
+        }
+        if(inBlock){
+            cur.append(line.data(),line.size());
+            if(end!=std::string_view::npos)cur+='\n';
+        }else if(!line.empty()){
+            corrupt.append(line.data(),line.size());
+            if(end!=std::string_view::npos)corrupt+='\n';
+        }
+        p=end==std::string_view::npos?text.size():end+1;
     }
-    if(starts.empty())return false;
-    for(size_t i=0;i<starts.size();++i){
-        size_t begin=starts[i];
-        size_t end=i+1<starts.size()?starts[i+1]:text.size();
+    if(inBlock)blocks.push_back(cur);
+    for(const auto& block:blocks){
         SettlementRecord rec;
-        if(!decodeSettlement(text.substr(begin,end-begin),rec))return false;
-        records.push_back(std::move(rec));
+        if(decodeSettlement(block,rec)){records.push_back(std::move(rec));continue;}
+        // Salvage a complete prefix if only an unparsable trailing line was
+        // appended; otherwise the whole incomplete block is corrupt tail.
+        std::string prefix;
+        size_t pos=0;
+        bool broke=false;
+        while(pos<block.size()){
+            size_t end=block.find('\n',pos);
+            std::string line=block.substr(pos,end==std::string::npos?std::string::npos:end-pos);
+            bool first=prefix.empty();
+            bool ok=line.empty()||(first&&(line=="HOD_SETTLE 1"||line=="HOD_SETTLE 2"))||ledgerFieldLine(line);
+            if(!ok&&!first){broke=true;break;}
+            prefix+=line;
+            if(end!=std::string::npos)prefix+='\n';
+            pos=end==std::string::npos?block.size():end+1;
+        }
+        SettlementRecord salvaged;
+        if(broke&&decodeSettlement(prefix,salvaged)){
+            records.push_back(std::move(salvaged));
+            corrupt+=block.substr(prefix.size());
+        }else corrupt+=block;
     }
+}
+inline bool decodeSettlementJournal(std::string_view text,SettlementRecord& out,std::vector<SettlementRecord>& records){
+    std::string corrupt;
+    parseSettlementJournal(text,records,corrupt);
     if(records.empty())return false;
     out=records.back();
     return true;
 }
-inline bool readSettlementJournal(const std::string& path,std::vector<SettlementRecord>& records){
+inline bool ledgerFileExists(const std::string& path){
+    std::ifstream f(path,std::ios::binary);
+    return bool(f);
+}
+inline bool backupLedgerBytes(const std::string& path,std::string_view raw){
+    if(path.empty()||raw.empty())return true;
+    std::string bak=path+".bak";
+    for(int i=1;ledgerFileExists(bak);++i)bak=path+".bak."+std::to_string(i);
+    auto tmp=bak+".tmp";
+    {
+        std::ofstream f(tmp,std::ios::trunc|std::ios::binary);
+        if(!f)return false;
+        f.write(raw.data(),std::streamsize(raw.size()));f.flush();
+        if(!f)return false;
+    }
+    return std::rename(tmp.c_str(),bak.c_str())==0;
+}
+inline bool readSettlementJournalRaw(const std::string& path,std::vector<SettlementRecord>& records,std::string* corrupt=nullptr,std::string* raw=nullptr){
     std::ifstream f(path,std::ios::binary);if(!f)return false;
     std::string text((std::istreambuf_iterator<char>(f)),std::istreambuf_iterator<char>());
-    SettlementRecord newest;
-    return decodeSettlementJournal(text,newest,records);
+    if(raw)*raw=text;
+    std::string bad;
+    parseSettlementJournal(text,records,bad);
+    if(corrupt)*corrupt=bad;
+    return !records.empty();
+}
+inline bool readSettlementJournal(const std::string& path,std::vector<SettlementRecord>& records){
+    return readSettlementJournalRaw(path,records);
 }
 inline bool readSettlementFile(const std::string& path,SettlementRecord& out){
     std::vector<SettlementRecord> records;
@@ -205,11 +279,9 @@ struct SettlementLedger {
     bool save()const{
         if(path.empty())return false;
         std::vector<SettlementRecord> all;
-        std::ifstream probe(path,std::ios::binary);
-        if(probe){
-            probe.close();
-            readSettlementJournal(path,all);
-        }
+        std::string corrupt,raw;
+        readSettlementJournalRaw(path,all,&corrupt,&raw);
+        if(!corrupt.empty()&&!backupLedgerBytes(path,raw))return false;
         bool replaced=false;
         for(auto& entry:all){
             if(SettlementRecord::sameCompletion(entry,rec)){entry=rec;replaced=true;break;}
@@ -220,21 +292,10 @@ struct SettlementLedger {
     }
     bool prepare(const SettlementRecord& fresh){
         std::vector<SettlementRecord> existing;
+        std::string corrupt,raw;
         if(!path.empty()){
-            std::ifstream f(path,std::ios::binary);
-            if(f){
-                std::string text((std::istreambuf_iterator<char>(f)),std::istreambuf_iterator<char>());
-                if(!text.empty()){
-                    SettlementRecord newest;
-                    if(!decodeSettlementJournal(text,newest,existing)){
-                        // Preserve an unreadable legacy/corrupt log beside the
-                        // new journal instead of silently overwriting it.
-                        std::ofstream bak(path+".bak",std::ios::trunc|std::ios::binary);
-                        if(bak){bak.write(text.data(),std::streamsize(text.size()));bak.flush();}
-                        existing.clear();
-                    }
-                }
-            }
+            readSettlementJournalRaw(path,existing,&corrupt,&raw);
+            if(!corrupt.empty()&&!backupLedgerBytes(path,raw))return false;
         }
         SettlementRecord r=fresh;r.state=SettlementRecord::Prepared;
         bool upserted=false;

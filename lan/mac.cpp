@@ -273,6 +273,10 @@ bool applyLocalReward(Room& room){
         const std::string pendingPath=storeDir+"/pending";
         if(!writeText(pendingPath,encodePending(p)))return false;
         if(!writeText(storeDir+"/pouch",encoded))return false;
+        // Fault-injection hook for R6 crash-after-pouch-restart verification
+        // (desktop test client only; never set in normal runs).
+        if(const char* crash=std::getenv("LAN_CRASH_AFTER_POUCH");crash&&std::string_view(crash)=="1")
+            std::_Exit(137);
         if(!appendClear(rec))return false;
         std::remove(pendingPath.c_str());
         std::string back;
@@ -402,7 +406,8 @@ int main(int argc,char** argv)try{
                  <<" read_us="<<m.readUs<<" read_max="<<m.slowestRead
                  <<" overload_events="<<overloadEvents<<" overload_frames="<<overloadFrames
                  <<" overload_ms="<<((overloadUs+(overloadActive?uint64_t(usOf(overloadStart,Clock::now())):0))/1000)
-                 <<" rejected="<<pace.rejected<<" pace_cap="<<Pace::capacity<<std::endl;
+                 <<" rejected="<<pace.rejected<<" pace_cap="<<Pace::capacity
+                 <<" adaptive="<<int(pace.adaptive)<<" adaptive_holds="<<pace.adaptive_holds<<std::endl;
         for(int i=1;i<6;++i){
             const auto& st=m.seats[i];
             if(st.turns)std::cout<<"perf seat="<<i<<" turns="<<st.turns<<" arrive_avg_us="<<st.arriveUs/st.turns
@@ -481,7 +486,7 @@ int main(int argc,char** argv)try{
             // the input source and are not dropped.
             if(pace.full()&&!overloadActive){overloadActive=true;++overloadEvents;overloadStart=loopNow;}
             if(overloadActive&&pace.samples.empty()){overloadUs+=usOf(overloadStart,loopNow);overloadActive=false;}
-            if(!pace.full()&&!overloadActive){
+            auto sampleOne=[&]{
                 auto input=keyboard.sample();
                 if(exercise){
                     unsigned t=(sample++ + 17u*room.slot())%300;
@@ -498,7 +503,9 @@ int main(int argc,char** argv)try{
                 if(!pace.push(input))throw std::runtime_error("pace rejected");
                 sampledTimes.push_back(Clock::now());
                 if(room.game()->world.ticks<60)firstDebt=pace.peak;
-            }else ++overloadFrames;
+            };
+            if(!overloadActive&&pace.canSample(room)) sampleOne();
+            else if(pace.full()||overloadActive) ++overloadFrames;
             auto frameStart=Clock::now();
             uint32_t awaitSpentUs=0;
             for(int burst=0;burst<12&&!pace.samples.empty();++burst){
@@ -526,6 +533,8 @@ int main(int argc,char** argv)try{
                 if(lastTick!=Clock::time_point{})tickGaps.push_back(usOf(lastTick,nowTick));
                 lastTick=nowTick;tickTimes.push_back(nowTick);
                 if(room.game()->world.ticks%60==0)report(room);
+                if(!overloadActive&&pace.adaptive&&pace.samples.empty()&&room.inputOpen())
+                    sampleOne();
             }
             auto endLoop=Clock::now();
             if(overloadActive&&pace.samples.empty()){overloadUs+=usOf(overloadStart,endLoop);overloadActive=false;}

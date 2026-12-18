@@ -13,6 +13,7 @@ unsigned pendingDownRoom=0;
 int64_t roomOverloadStart=0;
 uint64_t roomOverloadNs=0;
 uint32_t roomOverloadEvents=0,roomOverloadFrames=0,roomPendingMax=0;
+uint32_t roomAdaptiveFrames=0;
 bool roomOverloadActive=false;
 bool recovering19=false;
 std::string roomSaveKey19,roomSavePayload19;
@@ -27,6 +28,7 @@ std::string settlementKey19(const lan24::SettlementRecord& r){
 void resetRoomInput(){
     pendingRoom.clear();pendingDownRoom=0;roomOverloadStart=0;roomOverloadNs=0;
     roomOverloadEvents=roomOverloadFrames=roomPendingMax=0;roomOverloadActive=false;
+    roomAdaptiveFrames=0;
     roomSaveKey19.clear();roomSavePayload19.clear();
 }
 void announce(JNIEnv* j,jobject self,Phase state,const std::string& text={}){
@@ -259,7 +261,28 @@ int paintRoom(JNIEnv* j,jobject self,int w,int h,int64_t now,int buttons,uint64_
                 if(pendingRoom.size()>roomPendingMax)roomPendingMax=uint32_t(pendingRoom.size());
             }
         };
+        auto adaptiveSample=[&]{
+            if(exiting||!lobby.inputOpen()||!pace.samples.empty())return;
+            Input sample;
+            if(!pendingRoom.empty()){
+                sample=pendingRoom.front();pendingRoom.pop_front();
+                pendingDownRoom=sample.down;
+            }else sample=unpack(pendingDownRoom&8147u,0);
+            if(!pace.push(sample))lobby.abort("输入积压超过上限");
+        };
+        auto drainUI=[&](){capture(queue19.throughTransition(now));};
+        pace.updateAdaptive();
         // Bounded backlog/backpressure policy:
+        if(pace.adaptive){
+            // R6 sustained slow-link mode: freeze the 60 Hz wall accumulation
+            // and keep one live lookahead sample (from the lossless transition
+            // journal when present). Logical ticks still advance whenever a
+            // canonical batch is ready; no sample/edge is dropped or merged.
+            if(clock19.last&&now>clock19.last)clock19.last=now;
+            drainUI();
+            adaptiveSample();
+            ++roomAdaptiveFrames;
+        }else{
         //  * recoverable burst (< Pace::capacity samples): 60 Hz logical clock
         //    continues and the up-to-6 step burst catches up.
         //  * sustained overload: when Pace is full (or preserved transition
@@ -268,7 +291,6 @@ int paintRoom(JNIEnv* j,jobject self,int w,int h,int64_t now,int buttons,uint64_
         //    tick is skipped. UI events are drained every display frame into
         //    a lossless transition journal (bounded to 128, explicit abort on
         //    overflow). The upstream queue keeps timestamped transitions.
-        auto drainUI=[&](){capture(queue19.throughTransition(now));};
         if(roomOverloadActive&&pace.samples.empty()&&pendingRoom.empty()){
             roomOverloadNs+=uint64_t(std::max<int64_t>(0,now-roomOverloadStart));
             roomOverloadActive=false;
@@ -302,6 +324,7 @@ int paintRoom(JNIEnv* j,jobject self,int w,int h,int64_t now,int buttons,uint64_
                     update(clock19.last+dtLimit);
                 }else update(now);
             }else update(now);
+        }
         }
         bool frozen=pace.full()||!pendingRoom.empty()||roomOverloadActive;
         if(frozen)++roomOverloadFrames;
@@ -337,6 +360,7 @@ int paintRoom(JNIEnv* j,jobject self,int w,int h,int64_t now,int buttons,uint64_
                 LOG("room stage=%d slot=%d tick=%d hash=%016llx hp=%d,%d x=%.1f,%.1f casts=%d,%d",
                     team.world.stageIndex+1,slot,tick,(unsigned long long)team.digest(),team.player(0).hp,team.player(1).hp,
                     team.player(0).foot.x,team.player(1).foot.x,team.player(0).spells.serial,team.player(1).spells.serial);
+            if(pace.adaptive&&pace.samples.empty())adaptiveSample();
         }
     }else{
         auto in=queue19.through(now);
@@ -355,6 +379,8 @@ int paintRoom(JNIEnv* j,jobject self,int w,int h,int64_t now,int buttons,uint64_
             (unsigned long long)(paintFrames19?paintGapSum19/paintFrames19:0ULL),paintMaxGap19,
             roomOverloadEvents,roomOverloadFrames,(unsigned long long)(overloadNow/1000000ULL),
             roomPendingMax,unsigned(lan24::Pace::capacity),pace.rejected);
+        LOG("room adaptive frames=%u holds=%llu pending_peak=%u",
+            roomAdaptiveFrames,(unsigned long long)pace.adaptive_holds,roomPendingMax);
         if(lobby.slot()==0){
             for(int i=1;i<6;++i){
                 const auto& st=m.seats[i];

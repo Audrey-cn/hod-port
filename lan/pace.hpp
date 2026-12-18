@@ -24,6 +24,30 @@ struct Pace {
     } samples;
     int peak=0;
     uint32_t rejected=0;
+    // R6 shared adaptive sampling. Small recoverable queues (normal jitter,
+    // short bursts) keep the existing 60 Hz sample clock and catch-up burst.
+    // Once the queue reaches adaptiveThreshold, stop pre-sampling stale wall
+    // inputs and keep one live lookahead sample instead: that lookahead lets
+    // the network worker schedule the next canonical turn in the same display
+    // frame as the normal path (throughput/digest/edge order unchanged), but
+    // queued input age stays bounded instead of growing to ~120 samples /
+    // several seconds. No prediction, drop, merge or logical tick skip.
+    static constexpr size_t adaptiveThreshold=12;
+    bool adaptive=false;
+    uint64_t adaptive_holds=0;
+    void updateAdaptive(){
+        if(!adaptive&&samples.total>=adaptiveThreshold)adaptive=true;
+    }
+    bool canSample(const Room& room){
+        (void)room;
+        updateAdaptive();
+        if(adaptive){
+            if(samples.empty())return true;
+            ++adaptive_holds;
+            return false;
+        }
+        return !full();
+    }
     bool full() const { return samples.total>=capacity; }
     size_t room() const { return samples.total>=capacity?0:size_t(capacity-samples.total); }
     static bool same(const native19::Input& a,const native19::Input& b){

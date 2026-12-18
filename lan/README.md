@@ -148,3 +148,17 @@ python3 -B sync.py slow
 python3 -B r2_bench.py r5-final ./private/sync slow 3 900
 ```
 - 账本为追加多记录日志（保留旧未领完成）；`clear` 为追加完成键历史 + `store/pending` 幂等意图；`r5.py` 三场景在 `logs/r5-*.log`。Java/native 接线补丁见 `logs/R5/`。
+
+## P27 R6 慢端自适应同步与持久化加固
+
+```sh
+cd /Users/audrey/项目/hod-port/work/p27-net/lan
+clang++ -std=c++20 -O3 -Wall -Wextra -Werror -ffp-contract=off room.cpp sync.cpp ../base/stage.cpp ../topology/topology.cpp ../topology/floors.cpp ../actors/ambient.cpp ../boss/boss.cpp -o private/sync
+clang++ -std=c++20 -O3 -Wall -Wextra -Werror -ffp-contract=off room.cpp mac.cpp ../base/stage.cpp ../topology/topology.cpp ../topology/floors.cpp ../actors/ambient.cpp ../boss/boss.cpp -o private/lan-mac
+python3 -B r2_bench.py r6-new private/sync slow 3 900
+python3 -B sync.py quick && python3 -B sync.py slow
+python3 -B r6.py multi3 && python3 -B r6.py crash_corrupt
+python3 -B r5.py host_crash && python3 -B r5.py host_prepared && python3 -B r5.py consecutive
+```
+- `Pace::adaptiveThreshold=12`：正常/小突发保留原60Hz路径；持续积压时仅保留一个实时 lookahead 样本并在 tick 同帧补调度下一 turn，不丢/合输入、不预测、不跳 tick；`room.inc` 自适应期无损 transition journal 排空并记录 `room adaptive frames/holds/pending_peak`。
+- `settlement.hpp` 容错多局日志 + 唯一 `.bak` 原始字节备份；`mac.cpp` `LAN_CRASH_AFTER_POUCH=1` 测试注入；`ledger_test.cpp`/`r6.py` 覆盖多局、写 pouch 后崩溃重启、残缺尾段不覆盖原件。Java 补丁在 `logs/R6/`。
