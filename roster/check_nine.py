@@ -61,12 +61,20 @@ def main():
     assert len(holy)==538 and all(len(holy[i].split())==5 for i in range(537)) and len(holy[537].split())==910
     seq=clips()
     raw=subprocess.check_output([str(CPP),'nine'],text=True).splitlines()
-    runs={};parts={};ready={};terrain=None
+    runs={};parts={};ready={};terrain=None;frames={};sides={}
     for line in raw:
         tok=line.split()
         if tok[0]=='RUN':
             id_,dir_=int(tok[1]),int(tok[2])
             runs[(id_,dir_)]={k:int(v) for k,v in (x.split('=') for x in tok[3:])}
+        elif tok[0]=='FRAME':
+            id_,dir_,t=map(int,tok[1:4])
+            row={k:int(v) for k,v in (x.split('=') for x in tok[4:10])}
+            keys=tok[10][5:].split(',')
+            row['keys']=set() if keys==['-'] else {int(k) for k in keys}
+            frames.setdefault((id_,dir_),[]).append((t,row))
+            sides.setdefault((id_,dir_),0)
+            sides[(id_,dir_)]|=row['sides']
         elif tok[0]=='PART':
             id_,dir_,t,variant,kind,index,age,key,frame=map(int,tok[1:10])
             x,y,rx,ry=map(float,tok[10:14]);hits,rdy=map(int,tok[14:16])
@@ -79,7 +87,29 @@ def main():
                 ready[(id_,dir_)]=(la or variant==0,rb or variant==1)
         elif tok[0]=='TERRAIN':
             terrain={k:int(v) for k,v in (x.split('=') for x in tok[2:])}
-    assert len(runs)==18 and len(parts)==18
+    assert len(runs)==18 and len(parts)==18 and len(frames)==18
+    for id_,a in ACTIONS.items():
+        for dir_ in (-1,1):
+            rows=frames[(id_,dir_)]
+            r=runs[(id_,dir_)]
+            # Every active tick is streamed in order; visibility, damage
+            # windows, canHit and resource keys stay synchronized.
+            assert [t for t,_ in rows]==list(range(len(rows))),(id_,dir_)
+            assert len(rows)==r['stop'],(id_,dir_,len(rows),r['stop'])
+            assert sides[(id_,dir_)]==3,(id_,dir_,sides[(id_,dir_)])
+            for t,row in rows:
+                assert row['keys']<=a['keys'],(id_,dir_,t,row['keys'],a['keys'])
+                if row['parts']>0:
+                    assert row['keys'] and row['keys']<=a['keys'],(id_,dir_,t,row['keys'],a['keys'])
+                else:
+                    assert row['keys']==set() and row['ready']==0 and row['open']==0,(id_,dir_,t,row)
+                assert row['canHit']==int(row['ready']>0),(id_,dir_,t,row)
+                if row['ready']:
+                    assert row['open']>0 and row['canHit'],(id_,dir_,t,row)
+                if id_==2 and t>=100:
+                    assert row['ready']==0 and row['open']==0 and row['canHit']==0,(id_,dir_,t,row)
+                if id_==5 and t>=181:
+                    assert row['ready']==0 and row['canHit']==0,(id_,dir_,t,row)
     for id_,a in ACTIONS.items():
         for dir_ in (-1,1):
             r=runs[(id_,dir_)]
@@ -128,8 +158,10 @@ def main():
                     elif key==801:assert fr==ag-5 and 5<=ag<21
                     else:assert key==802 and fr==ag+15-36 and ag>=21
     assert terrain=={'floor':208,'checked':48,'found':33,'snapped':33,'missed':15,'stop':297},terrain
-    print(f'PASS P27 R3 nine runtime/resources: 9 skills x 2 dirs; independent SP01..08 frames, '
-          f'left/right ready overlap, terrain floor={terrain["floor"]} snap {terrain["snapped"]}/{terrain["found"]}, '
+    total_frames=sum(len(v) for v in frames.values())
+    print(f'PASS P27 R4 nine runtime/resources: 9 skills x 2 dirs; independent SP01..08 frames, '
+          f'left/right ready overlap, {total_frames} per-tick frame rows, '
+          f'terrain floor={terrain["floor"]} snap {terrain["snapped"]}/{terrain["found"]}, '
           f'hit counts/damage match UNON powers')
 if __name__=='__main__':
     if not __debug__:raise RuntimeError('enable assertions')

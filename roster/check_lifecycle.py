@@ -49,6 +49,27 @@ class Lifecycle(Objects):
             virtual_stop(self,u);return
         return super().external(u,pc,size,name)
 
+CANCEL_FN=0x8249c260  # virtual +92: writes byte365=1 (cancel)
+class HandleProbe(Objects):
+    """Original active-shot table lookup helpers sub_82487E28/90."""
+    def external(self,u,pc,size,name):
+        if name==RESOLVE:
+            slot=u.reg_read(UC_ARM64_REG_X0)
+            if slot in (CANCEL_FN,STOP_FN):
+                u.reg_write(UC_ARM64_REG_X0,self.pcs[slot]);return
+        return super().external(u,pc,size,name)
+
+def bind_handle(probe,h,obj=OBJ):
+    u=probe.vm
+    u.mem_write(BASE+0x4000+0x5c,pack('>I',CANCEL_FN))
+    u.mem_write(BASE+0x4000+0x58,pack('>I',STOP_FN))
+    # sub_82487E28/90 look up BASE[0x8291d9f0]+0xac as a 16-byte-slot table
+    # keyed by the low 16 bits of the active shot handle.
+    p=0x2c000;arr=0x2d000
+    u.mem_write(BASE+0x8291d9f0,pack('>I',p))
+    u.mem_write(BASE+p+0xac,pack('>I',arr))
+    u.mem_write(BASE+arr+(h&0xffff)*16,pack('>II',h,obj))
+
 class Probe(Objects):
     # Execute the real shared knife constructor instead of the capture stub.
     direct=Objects.direct|{'sub_8252B0D8','sub_8252B158'}
@@ -445,6 +466,68 @@ def parse_states(rows):
         out[name]={k:int(v) for k,v in (x.split('=') for x in tok[1:])}
     return out
 
+def id6_probe(data,dlc):
+    """Original controller 6 spawn gate and one-shot latch.
+
+    sub_82518290 returns without spawning when byte397 is zero; with the
+    fixture's default byte397=1 it calls sub_82519DB8 once at tick 1 and
+    latches field376=1. Later ticks return at the latch and never write
+    byte23 themselves, so stop is owned by the child object class vtable
+    (ro.bin 0x821ee780: slots 82519ea0/825bd7c0/82519fa8/...); the exact
+    child expiry/signal remains unreconstructed, keeping lock 180 as the
+    documented approximation.
+    """
+    o=Objects(Path(data),Path(dlc));u=o.vm
+    o.start(6)
+    u.mem_write(BASE+OBJ+397,b'\x00')
+    o.tick=1;o.events=[];o.call(0x82518290)
+    assert not o.events
+    o.start(6)
+    o.tick=1;o.events=[];o.call(0x82518290)
+    assert len(o.events)==1 and o.events[0][1]=='sub_82519DB8',o.events
+    assert int.from_bytes(u.mem_read(BASE+OBJ+376,4),'big')==1
+    for t in range(2,381):
+        o.tick=t;o.events=[];o.call(0x82518290)
+        assert not o.events
+        assert u.mem_read(BASE+OBJ+23,1)==b'\x00'
+    return 1
+
+def cancel_source_probe(data,dlc):
+    """Original cancel/stop path for class-11 controllers.
+
+    Only sub_8249C260 writes byte365 (virtual slot +92). Actor skill state
+    handlers (sub_824501D0/sub_824504F0/sub_8244CE88/...) call the active-shot
+    lookup sub_82487E28 with the handle stored in actor skill slot +0xa80;
+    sub_82487E90 is the parallel stop path (+88 -> sub_8249C270 -> byte364).
+    This fixture drives the real lookup + dispatch on controller 2: a wrong
+    handle is a no-op, the right handle writes byte365, and the controller
+    then enters state2 after state0/1 and stops 120 frames later (182).
+    """
+    o=HandleProbe(Path(data),Path(dlc));u=o.vm
+    h=0x10005
+    o.start(2);bind_handle(o,h)
+    assert o.run(o.pcs[0x82487e28],0x10006,0)[0]==0
+    assert u.mem_read(BASE+OBJ+365,1)==b'\x00'
+    assert o.run(o.pcs[0x82487e28],h,0)[0]==1
+    assert u.mem_read(BASE+OBJ+365,1)==b'\x01'
+    assert u.mem_read(BASE+OBJ+364,1)==b'\x00'
+    states={};stop=None
+    for t in range(1,220):
+        o.tick=t;o.events=[];o.boxes=[]
+        o.call(0x8251ede0);o.call(0x8251e978)
+        st=unpack('>I',u.mem_read(BASE+OBJ+436,4))[0]
+        states.setdefault(st,t)
+        if u.mem_read(BASE+OBJ+23,1)[0]:stop=t;break
+    assert states.get(0)==1 and states.get(1)==61 and states.get(2)==62 and stop==182,(states,stop)
+    # Stop helper sets byte364 only; it must not set cancel byte365.
+    o.start(2);bind_handle(o,h)
+    assert o.run(o.pcs[0x82487e90],0x10006,0)[0]==0
+    assert u.mem_read(BASE+OBJ+364,1)==b'\x00'
+    assert o.run(o.pcs[0x82487e90],h,0)[0]==1
+    assert u.mem_read(BASE+OBJ+364,1)==b'\x01'
+    assert u.mem_read(BASE+OBJ+365,1)==b'\x00'
+    return states,stop
+
 def upgrade_source(data,dlc):
     """Original formal skill-select entry -> level lookup arguments.
 
@@ -605,6 +688,13 @@ def main(data,dlc):
     assert ost[2]==39 and ost[3]==339 and ostop==3601,(ost,ostop)
     cs=cpp_states['id7-hold']
     assert cs['s2']==39 and cs['s3']==339 and cs['stop']==3601,(cs,ost,ostop)
+    cancel_states,cancel_stop=cancel_source_probe(data,dlc)
+    print(f'PASS P27 R4 cancel source: active-shot handle lookup sub_82487E28 -> virtual+92 '
+          f'sub_8249C260 -> byte365 (stop path sub_82487E90 -> +88 -> byte364); '
+          f'controller2 states={cancel_states} stop={cancel_stop}')
+    assert id6_probe(data,dlc)==1
+    print('PASS P27 R4 id6 gate: controller6 byte397 gate spawns sub_82519DB8 once at tick1, '
+          'latches field376, no self byte23 through tick380 (child-owned stop still approximated)')
     upgrade_source(data,dlc)
     print('PASS P27 R3 upgrade source: formal sub_824501D0 -> sub_823CA6D8 category/row '
           f'args match SWPN(5) 1551/1566/1567 and SOUL(6) 1651/1722; level byte read at data+0x1400 >>4')

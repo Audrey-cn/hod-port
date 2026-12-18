@@ -213,6 +213,24 @@ static void nine(){
             pool.step(map,350,440,dir,mp);
             if(pool.active.empty()){stop=next;break;}
             auto& s=pool.active.front();
+            // P27 R4: every-tick visibility/damage/resource-key sync stream.
+            {
+                int parts=0,ready=0,open=0,sides=0;
+                std::vector<int> keys;
+                for(const auto& p:s.parts)if(p.live()){
+                    ++parts;
+                    if(p.damageOpen)++open;
+                    if(p.ready()){++ready;sides|=1<<p.variant;}
+                    const int key=dual25::resourceKey(id,p);
+                    if(key>=0&&std::find(keys.begin(),keys.end(),key)==keys.end())keys.push_back(key);
+                }
+                std::sort(keys.begin(),keys.end());
+                std::printf("FRAME %d %d %d state=%d parts=%d ready=%d open=%d canHit=%d sides=%d keys=",
+                            id,dir,next,s.ctrlState,parts,ready,open,int(s.canHit()),sides);
+                if(keys.empty())std::printf("-");
+                else for(size_t k=0;k<keys.size();++k)std::printf("%s%d",k?",":"",keys[k]);
+                std::printf("\n");
+            }
             // Resource frames on the selected update ticks.
             for(int k=0;k<12&&sample[id][k]>=0;++k){
                 if(sample[id][k]!=next)continue;

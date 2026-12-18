@@ -1,4 +1,5 @@
 #include "frames.hpp"
+#include "profile.hpp"
 #include <cassert>
 #include <iostream>
 using namespace p22::net;
@@ -74,5 +75,54 @@ int main(){
     }
     for(size_t i=0;i<raw.size();++i)assert(!Recording::decode(party,View(raw).first(i)));
     raw.back()^=1;assert(!Recording::decode(party,raw));
-    std::cout<<"codec=ok rejection=8/8 recording=ok rows=259 mask_conflict=atomic hash_window=128 six_slots=ok\n";
+    // P27 R4: skill upgrade tier in the reserved skills[2] word. Level 0
+    // keeps legacy profile bytes/digest; nonzero tiers round-trip through
+    // profile and party wire; out-of-range tiers and mismatched digests are
+    // rejected atomically without modifying the caller's Loadout.
+    {
+        roster22::Loadout gear;assert(gear.reset(0));
+        Party one{7,23,roster22::contentHash,1,false,1};
+        one.players[0]=describe(gear);
+        assert(one.players[0].skills[profileLevelSlot]==0);
+        auto raw0=encodeParty(one);
+        assert(raw0.size()==28+90);
+        assert(decodeParty(raw0)==one);
+        roster22::Loadout legacy;
+        assert(restore(one.players[0],legacy)&&legacy.skillLevel()==0&&legacy.digest()==gear.digest());
+        for(int level=0;level<=8;++level){
+            roster22::Loadout lv=gear;assert(lv.setSkillLevel(level));
+            one.players[0]=describe(lv);
+            assert(one.players[0].skills[profileLevelSlot]==uint32_t(level));
+            auto wire=encodeParty(one);
+            assert(wire.size()==raw0.size());
+            auto decoded=decodeParty(wire);
+            assert(decoded&&*decoded==one);
+            roster22::Loadout out;
+            assert(restore(decoded->players[0],out));
+            assert(out.skillLevel()==level&&out.digest()==lv.digest());
+            if(level==0)assert(wire==raw0);
+        }
+        // A tier cannot be smuggled into a legacy profile without its
+        // 0x534C564C digest tag; tampering is rejected.
+        auto tampered=describe(gear);
+        tampered.skills[profileLevelSlot]=8;
+        roster22::Loadout keep;assert(keep.reset(3));const auto before=keep.digest();
+        for(uint32_t badLevel:{9u,10u,0xffffffffu}){
+            auto bad=one.players[0];bad.skills[profileLevelSlot]=badLevel;
+            assert(!restore(bad,keep)&&keep.digest()==before);
+        }
+        assert(!restore(tampered,keep)&&keep.digest()==before);
+        auto reserved=one.players[0];reserved.skills[3]=1;
+        assert(!restore(reserved,keep)&&keep.digest()==before);
+        // Batch restore is all-or-nothing when one seat carries a bad tier.
+        Party mixed{8,24,roster22::contentHash,2,false,2};
+        mixed.players[0]=describe(gear);
+        roster22::Loadout high=gear;assert(high.setSkillLevel(8));
+        mixed.players[1]=describe(high);
+        std::array<roster22::Loadout,maxPlayers> slots{};
+        assert(restore(mixed,slots)&&slots[0].skillLevel()==0&&slots[1].skillLevel()==8);
+        mixed.players[1].skills[profileLevelSlot]=9;
+        slots[0]=keep;assert(!restore(mixed,slots)&&slots[0].digest()==before);
+    }
+    std::cout<<"codec=ok rejection=8/8 recording=ok rows=259 mask_conflict=atomic hash_window=128 six_slots=ok skill_level=0..8-legacy\n";
 }
