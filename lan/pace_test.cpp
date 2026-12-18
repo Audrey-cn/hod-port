@@ -92,6 +92,18 @@ int main(int argc,char** argv){
                  <<" exact="<<good<<std::endl;
         ok&=good;
     }
+    for(int hz:{60,90}){
+        Pace p;
+        int issued=0;
+        for(int i=0;i<hz*10;i++){
+            int64_t t=1000000000LL+i*1000000000LL/hz;
+            for(int call=0;call<12;++call)issued+=p.adaptiveDue(t);
+        }
+        std::cout<<"adaptive hz="<<hz<<" samples="<<issued<<std::endl;
+        if(issued!=600)return 1;
+    }
+    roster22::Loadout a;a.reset(0);auto b=a;b.setSkillLevel(4);b.cooldown=7;
+    if(!b.sameEquipment(a)||b.digest()==a.digest())return 1;
     if(expect&&!ok)return 1;
     return 0;
 }

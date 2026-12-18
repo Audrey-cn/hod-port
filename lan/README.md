@@ -113,7 +113,7 @@ R2 所有上述回归均通过，日志在 `logs/r2-*.log`。
 ## P27 R4 终局真实网络重连、私有背包与同步等待
 
 ### R4 重连协议与私有存储
-- revision `0x1b0003`，新增 `Resume/ResumeAccept/ResumeReject` 帧。每席只读自己的 `LAN_LEDGER` 与 `LAN_STORE` 私有目录，严禁互读客户端文件；恢复通过真实 TCP 握手校验 code/revision/session/完整结算/席位，`Prepared` 席位需收到 `Committed/Applied` 证明后才落 `Committed`，game thread 先写本席真实背包并读回再 `applySettlementReward()` 写 `Applied`。
+- revision `0x1b0004`，新增 `Resume/ResumeAccept/ResumeReject` 帧。每席只读自己的 `LAN_LEDGER` 与 `LAN_STORE` 私有目录，严禁互读客户端文件；恢复通过真实 TCP 握手校验 code/revision/session/完整结算/席位，`Prepared` 席位需收到 `Committed/Applied` 证明后才落 `Committed`，game thread 先写本席真实背包并读回再 `applySettlementReward()` 写 `Applied`。
 - `lan/settlement.hpp` 日志升 v2，增加未确认结果字段 `seat/score/opened/loot/earned`；桌面 `LAN_STORE` 的 `pouch/clear` 带完成键，崩溃后重试不重复合并奖励。
 - 新脚本 `lan/recover.py`（默认 `commit_crash_s2c`）：真实第四章六席对局（host 广播 Commit 扣留 seat5，待其余 5/6 落盘后 `SIGKILL` seat5）→ 重启/重连六席 → 重复重连 → 改 session / 改 digest 错局拒绝；输出分区中/恢复后逐席 `ledger/applied/clear/pouch_total/award_count/pouch/earned`。
 

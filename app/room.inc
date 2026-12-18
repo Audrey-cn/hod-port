@@ -55,7 +55,7 @@ void roomSlot(JNIEnv* j,jobject self,bool active,int stage,const roster22::Loado
     auto identity=g;identity.cooldown=0;
     j->CallVoidMethod(self,set,jboolean(active));
     j->CallVoidMethod(self,slot,stage,g.hero,g.weaponId(),g.armorId(),g.skillId(),
-                      jboolean(!stage&&def.digest()==identity.digest()));
+                      jboolean(!stage&&def.sameEquipment(identity)));
     j->DeleteLocalRef(cls);
 }
 void trackFor(JNIEnv* j,jobject self,const Play& p){
@@ -262,11 +262,10 @@ int paintRoom(JNIEnv* j,jobject self,int w,int h,int64_t now,int buttons,uint64_
             }
         };
         auto adaptiveSample=[&]{
-            if(exiting||!lobby.inputOpen()||!pace.samples.empty())return;
+            if(exiting||!lobby.inputOpen()||!pace.adaptiveDue(now))return;
             Input sample;
             if(!pendingRoom.empty()){
                 sample=pendingRoom.front();pendingRoom.pop_front();
-                pendingDownRoom=sample.down;
             }else sample=unpack(pendingDownRoom&8147u,0);
             if(!pace.push(sample))lobby.abort("输入积压超过上限");
         };

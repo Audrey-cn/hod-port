@@ -490,6 +490,11 @@ struct Play : Avatar {
     void updateProps(Input in,bool party=false){
         using stage20::Kind;
         auto weapon=blade();
+        float rockSource=0;
+        if(!immune&&props.rockHits(foot.x,foot.y,contactTop(),contactHeight(),&rockSource)){
+            hurt(rockSource);
+            weapon.reset();
+        }
         for(auto& o:props.list){
             if(o.kind!=Kind::Fire&&(std::abs(foot.x-o.x)>400||std::abs(foot.y-o.y)>400))continue;
             if(!immune&&props.strikes(o,ticks,foot.x,foot.y,contactTop(),contactHeight())){hurt(o.x);weapon.reset();}

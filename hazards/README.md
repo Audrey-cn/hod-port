@@ -79,7 +79,7 @@ P27 未改动既有火柱、轨道、闸门和翻转地板对照，原命令仍�
   常量页 0x829006d4 缺失按100px/s²）并 25s/越界回收；`paint.inc` 用 mechanisms
   id85（原 `paobj/p_paobj0.opd` action0）绘制；`rockHits` 判定按原 opaque 边框
   [-8,7]×[-25,0]。`hazards/test_rules.cpp` 覆盖普通/困难周期与命中，`test_paint.cpp`
-  覆盖绘制调用。伤害接线需 runtime `updateProps` 调 `rockHits`（见 INTEGRATION R6）。
+  覆盖绘制调用。RC4 在 runtime `updateProps` 每步按弹体位置和玩家姿态判定一次伤害。
 - +SearchLight：`start` 按 word0==1 初始点亮；`resolve` 用真实地形向上扫描首个
   wall/solid 得 `beamLength` 作遮挡；`paint.inc` 画 id86 火花、激活时 id88 旋转花
   与 id89 原 `hd_search00_00.dds` 光柱三角顶点（半宽/高 0.36，bias .88）。

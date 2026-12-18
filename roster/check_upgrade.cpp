@@ -10,6 +10,13 @@
 using roster22::Loadout;
 
 int main(){
+    for(int i=0;i<Loadout::size();++i){
+        Loadout g;g.reset(i);if(g.skillId()<0)continue;
+        g.setSkillLevel(7);
+        g.cycle(0,1);assert(g.skillLevel()==7);
+        bool changed=g.cycle(2,1);
+        assert(g.skillLevel()==(changed?0:7));
+    }
     // Real Loadout restore -> setSkillLevel -> Spells::cast chain for every
     // skill id touched by the original shared/DLC emitter.
     for(int id:{1551,1566,1567,1722}){

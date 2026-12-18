@@ -53,7 +53,7 @@ void restart(JNIEnv* j,jobject self,bool hard=false,int stage=0,const roster22::
     if(!slot)throw std::runtime_error("missing slot selector");
     roster22::Loadout classic;classic.reset(0);
     j->CallVoidMethod(self,slot,stage,g.hero,g.weaponId(),g.armorId(),g.skillId(),
-                      jboolean(stage==0&&classic.digest()==g.digest()));
+                      jboolean(stage==0&&classic.sameEquipment(g)));
     if(j->ExceptionCheck())throw std::runtime_error("slot selection failed");
     auto completed=j->GetMethodID(cls,"completed","(ZZ)I");
     if(!completed)throw std::runtime_error("missing chapter record");
@@ -72,6 +72,10 @@ void restart(JNIEnv* j,jobject self,bool hard=false,int stage=0,const roster22::
     if(!text)throw std::runtime_error("pouch utf8");
     next->writable=next->pouch.decode(text);
     j->ReleaseStringUTFChars(data,text);
+    // P27 R6: derive category 6/7/8 skill levels from the existing P21 raw
+    // item counts loaded above (no new save key, legacy saves keep working).
+    syncSkillProficiency(*next);
+    next->preview=next->gear;
     j->DeleteLocalRef(data);j->DeleteLocalRef(cls);
     if(screen && (stage!=game->stageIndex||g.hero!=game->gear.hero||hard!=game->hard))
         screen.reset();
@@ -240,6 +244,9 @@ extern "C" JNIEXPORT jint JNICALL Java_dev_audrey_hod_native19_Game_draw(JNIEnv*
                 press|=in.pressed;
                 if(hz>60)motion.before(*game);
                 game->tick(in);
+                // P27 R6: chest rewards/pickups update Play::pouch inside the
+                // tick; sync the owned-copy skill tier before the next Skill cast.
+                syncSkillProficiency(*game);
             });
         }
         if(game->cleared&&!game->best){

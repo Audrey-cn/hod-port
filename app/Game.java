@@ -334,6 +334,36 @@ public final class Game extends Activity implements GLSurfaceView.Renderer,Chore
         // Keep IDs as long as the corresponding native journals are recoverable.
         return history.isEmpty()?key:history+"|"+key;
     }
+    private static int appliedStage(String item){
+        if(item==null||item.isEmpty())return -1;
+        String[] parts=item.split("/");
+        if(parts.length<4)return -1;
+        for(int i=0;i<4;i++)if(!parts[i].matches("[0-9]+"))return -1;
+        try{
+            int stage=Integer.parseInt(parts[3]);
+            return stage>=0&&stage<=10?stage:-1;
+        }catch(NumberFormatException e){return -1;}
+    }
+    private boolean repairClearFlags(String applied,boolean test,boolean hard){
+        if(applied==null||applied.isEmpty())return true;
+        android.content.SharedPreferences record=getSharedPreferences(
+            (test?"qa23_campaign":"campaign")+(hard?"_hard":"")+roomSuffix,MODE_PRIVATE);
+        java.util.Map<String,?> all=record.getAll();
+        android.content.SharedPreferences.Editor editor=null;
+        for(String item:applied.split("\\|")){
+            int stage=appliedStage(item);
+            if(stage<0||Integer.valueOf(1).equals(all.get("clear_"+stage)))continue;
+            if(editor==null)editor=record.edit();
+            editor.putInt("clear_"+stage,1);
+        }
+        if(editor==null)return true;
+        if(!editor.commit())return false;
+        for(String item:applied.split("\\|")){
+            int stage=appliedStage(item);
+            if(stage>=0&&!Integer.valueOf(1).equals(record.getAll().get("clear_"+stage)))return false;
+        }
+        return true;
+    }
     private int recordAt(int chapter,int ticks,int kills,int opened,int mask,boolean test,boolean hard,String key,String pouch){
         if(ticks<1||ticks>108000)throw new IllegalArgumentException("invalid ticks: "+ticks);
         if(kills<0)throw new IllegalArgumentException("invalid kills: "+kills);
@@ -348,6 +378,7 @@ public final class Game extends Activity implements GLSurfaceView.Renderer,Chore
             if(stored instanceof String)applied=(String)stored;
             Object legacy=prefs.get("settlement_key");
             if(applied.isEmpty()&&legacy instanceof String)applied=(String)legacy;
+            if(knownKey&&!repairClearFlags(applied,test,hard))return -1;
             if(knownKey&&appliedKey(applied,key)){
                 // Already applied in a previous attempt/game; never merge the
                 // pouch again, only ensure the chapter clear flag is visible.

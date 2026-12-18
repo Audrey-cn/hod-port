@@ -652,11 +652,11 @@ struct Mechanisms {
     // sprite bounds relative to its bottom-center SET origin (frames 0..11:
     // x -8..+7, y -25..0, atlas id 85). A shot is only armed after the 0.2s
     // spawn intro and expires after the 82508F00 +356 <= 25s limit.
-    bool rockHits(float x,float y,int top=36,int height=36)const{
+    bool rockHits(float x,float y,int top=36,int height=36,float* source=nullptr)const{
         for(const auto& s:rocks){
             if(!s.active||s.age<12)continue;
             if(x+6>s.x-8.f&&x-6<s.x+7.f&&
-               y-top+height>s.y-25.f&&y-top<s.y)return true;
+               y-top+height>s.y-25.f&&y-top<s.y){if(source)*source=s.x;return true;}
         }
         return false;
     }

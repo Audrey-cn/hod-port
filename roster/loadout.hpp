@@ -81,6 +81,10 @@ public:
         hero=index;w_=w;a_=a;s_=s;cooldown=0;level_=0;
         return true;
     }
+    // Save slots follow equipment IDs only, regardless of transient state or rank.
+    bool sameEquipment(const Loadout& other)const{
+        return hero==other.hero&&weaponId()==other.weaponId()&&armorId()==other.armorId()&&skillId()==other.skillId();
+    }
     int skillLevel()const{return level_;}
     bool setSkillLevel(int level){
         if(level<0||level>8)return false;
@@ -98,7 +102,10 @@ public:
         switch(slot){
         case 0:return rotate(w_,weapons,delta,allow);
         case 1:return rotate(a_,guards,delta,allow);
-        case 2:return rotate(s_,skills,delta,allow);
+        case 2:
+            if(!rotate(s_,skills,delta,allow))return false;
+            level_=0; // a newly selected skill must earn its own tier
+            return true;
         default:return false;
         }
     }

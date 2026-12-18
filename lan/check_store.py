@@ -33,10 +33,14 @@ tests='''
         target.data.put("settlement_key","11/22/2691/3");
         assert recordRecovered(3,2691,0,1,1,false,false,"11/22/2691/3/0/2/3/7/8","P21/196651=2")==2691;
         assert target.commits==1 : "RC2 reward delivered twice";
+        android.content.SharedPreferences hist=getSharedPreferences("campaign_lan24",MODE_PRIVATE);
+        hist.data.remove("clear_3");
+        assert !hist.data.containsKey("clear_3");
         for(int n=0;n<66;n++){
             assert recordRecovered(3,2691,0,1,1,false,false,"session-"+n,"P21/196651="+(n+2))==2691;
         }
         assert recordRecovered(3,2691,0,1,1,false,false,"session-0","P21/196651=68")==2691;
+        assert Integer.valueOf(1).equals(hist.data.get("clear_3"));
         assert target.commits==67&&readPouch(false,false).equals("P21/196651=67");
         System.out.println("PASS RC2 migration and 66 intervening sessions");
         networkSlot(false);

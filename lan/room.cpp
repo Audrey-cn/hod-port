@@ -25,7 +25,7 @@ using sync20::put32;
 using Clock=std::chrono::steady_clock;
 using Deadline=Clock::time_point;
 using native19::Input;
-constexpr uint32_t revision=0x1b0003; // R5: changed boss decisions and party interruptions.
+constexpr uint32_t revision=0x1b0004; // R6: new shared game state and boss behavior.
 constexpr int delay=2;
 constexpr auto ioTimeout=6s,loadTimeout=30s;
 struct Failure {std::string text; State state=State::Failed;};
@@ -1074,7 +1074,7 @@ struct Room::Impl {
             // Freeze the local save identity before moves or cooldowns change it.
             auto identity=gear[seat];identity.cooldown=0;
             roster22::Loadout def;def.reset(0);
-            localSlot=!agreed.stage&&def.digest()==identity.digest()?"0":
+            localSlot=!agreed.stage&&def.sameEquipment(identity)?"0":
                 "_p22_"+std::to_string(agreed.stage)+"_"+std::to_string(identity.hero)+"_"+
                 std::to_string(identity.weaponId())+"_"+std::to_string(identity.armorId())+"_"+std::to_string(identity.skillId());
             scene=std::move(game);ready=std::move(body);

@@ -34,6 +34,20 @@ struct Pace {
     // several seconds. No prediction, drop, merge or logical tick skip.
     static constexpr size_t adaptiveThreshold=12;
     bool adaptive=false;
+    // Hold at most one sampling credit. Display refresh must not change the
+    // logical rate after a long stall, even when every peer renders at 90 Hz.
+    int64_t adaptiveLast=0,adaptiveCredit=0;
+    bool adaptiveDue(int64_t now){
+        constexpr int64_t unit=1000000000;
+        if(!adaptiveLast){adaptiveLast=now;adaptiveCredit=60;return samples.empty();}
+        if(now>adaptiveLast){
+            adaptiveCredit=std::min(unit*2-1,adaptiveCredit+std::min<int64_t>(now-adaptiveLast,unit)*60);
+            adaptiveLast=now;
+        }
+        if(!samples.empty()||adaptiveCredit<unit)return false;
+        adaptiveCredit-=unit;
+        return true;
+    }
     uint64_t adaptive_holds=0;
     void updateAdaptive(){
         if(!adaptive&&samples.total>=adaptiveThreshold)adaptive=true;

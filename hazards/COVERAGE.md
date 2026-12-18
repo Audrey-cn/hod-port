@@ -25,7 +25,7 @@
 | `searchSwitch`, `+lightningWeather` | 42 (21/21)+2 | **未实现**：SET 解析未创建对象，闪电天气与延迟联动缺失（searchSwitch 823A4A08/823A4D58 原函数已核对发 521 事件；R6 未改）。 |
 | `menuSwitch` | 70 (35/35) | **未实现**：P26 未解析，菜单/机关状态未接入。 |
 | `setItem` | 20 (10/10) | **未实现**：未解析。 |
-| `Rock` | 10 (5/5) | **R6 部分完成**：823A3680/823A3858 周期(word4*0.1s：5/8 normal，3 或5 hard)、方向 word0、计数 word8；弹体 82508B38/82509048 水平加速/25s/paobj action0(mechanisms id85) 绘制与 opaque 判定[-8,7]×[-25,0]；加速常量页 0x829006d4 缺失按100px/s²上限400；伤害 `rockHits` 待 runtime updateProps 接线。`logs/R6/REPORT.md`。 |
+| `Rock` | 10 (5/5) | **R6 部分完成**：823A3680/823A3858 周期(word4*0.1s：5/8 normal，3 或5 hard)、方向 word0、计数 word8；弹体 82508B38/82509048 水平加速/25s/paobj action0(mechanisms id85) 绘制与 opaque 判定[-8,7]×[-25,0]；加速常量页 0x829006d4 缺失按100px/s²上限400；伤害 `rockHits` 已接入 runtime updateProps。`logs/R6/REPORT.md`。 |
 | `balance` | 4 (2/2) | **未实现**：未解析。 |
 | `diffusionFloor` | 4 (2/2) | **未实现**：未解析。 |
 | `piano`, `viscera` | 2 (1/1)+2 | **未实现**：未解析。 |
