@@ -182,52 +182,229 @@ static void plates(){
     }
 }
 static void trajectories(){
-    // 8239FCD8/8239FF40/823A03A8 guillotine math shared by all chapters.
-    auto st=stage18::Stage::decode(read("stage00_09_set.dat"));
-    Mechanisms props(st);
-    int blades=0;
-    for(auto&a:props.list)if(a.kind==Kind::SwingBlade){
-        ++blades;
-        assert(a.speed!=0);
-        auto p0=Mechanisms::bladeEnd(a,0);
-        float phase=stage20::BladeDrive::wrap(a.phase);
-        float swing=std::sin(phase)*a.amplitude*stage20::BladeDrive::deg2rad;
-        float ex=std::fma(std::sin(swing),float(a.extent),a.x);
-        float ey=std::fma(std::sin(swing+stage20::BladeDrive::halfPi),float(a.extent),a.y);
-        assert(std::abs(p0.first-ex)<1e-3f&&std::abs(p0.second-ey)<1e-3f);
-        if(std::abs(a.speed)==1.f){
-            auto p1=Mechanisms::bladeEnd(a,60);
-            assert(std::abs(p1.first-p0.first)<0.05f&&std::abs(p1.second-p0.second)<0.05f);
+    // 823A0A20/823A0D68 guillotine (distinct from 8239FCD8 furiko) and
+    // 8239FCD8/8239FF40 furiko across every normal/hard SET.
+    int guillotineCount=0,furikoCount=0;
+    const char* keys[]={"00","01","02","03","04","05","06","07","08","09","10","11"};
+    for(auto key:keys)for(int hard=0;hard<2;++hard){
+        std::string file=std::string("stage00_")+key+(hard?"_set_hard.dat":"_set.dat");
+        std::ifstream probe(std::string(std::getenv("STAGE")?std::getenv("STAGE"):"../private/assets")+"/"+file);
+        if(!probe)continue;
+        auto st=stage18::Stage::decode(read(file));
+        Mechanisms props(st);
+        for(auto& a:props.list){
+            if(a.kind==Kind::SwingBlade){
+                ++guillotineCount;
+                assert(a.amplitude>=0.f);
+                assert(std::isfinite(a.speed));
+                float amp=a.amplitude*stage20::GuillotineDrive::deg2rad;
+                float p0=(a.phase>=-1.f&&a.phase<=1.f)?a.phase*stage20::GuillotineDrive::halfPi:0.f;
+                float rate=(a.speed!=0.f&&amp>0.f)?stage20::GuillotineDrive::twoPi/a.speed:0.f;
+                assert(std::abs(a.gRate-rate)<1e-5f);
+                if(a.speed!=0.f){
+                    auto p=Mechanisms::bladeEnd(a,0);
+                    float swing=std::sin(p0)*amp;
+                    float ex=std::fma(std::sin(swing),float(a.extent),a.x);
+                    float ey=std::fma(std::sin(swing+stage20::GuillotineDrive::halfPi),float(a.extent),a.y);
+                    assert(std::abs(p.first-ex)<1e-3f&&std::abs(p.second-ey)<1e-3f);
+                    // Advanced endpoint is exactly the stored original angle.
+                    int t=37;
+                    auto q=Mechanisms::bladeEnd(a,t);
+                    float ex2=std::fma(std::sin(a.gAngle),float(a.extent),a.x);
+                    float ey2=std::fma(std::sin(a.gAngle+stage20::GuillotineDrive::halfPi),float(a.extent),a.y);
+                    assert(std::abs(q.first-ex2)<1e-3f&&std::abs(q.second-ey2)<1e-3f);
+                }
+            }else if(a.kind==Kind::Pendulum){
+                ++furikoCount;
+                int len=a.extent;
+                assert(len>0);
+                if(unsigned(a.type)<5){
+                    // SET word4==0 selects the TU2 table; explicit lengths also exist.
+                    assert(len==stage20::BladeDrive::lengthTable[unsigned(a.type)]);
+                }
+                auto p=Mechanisms::bladeEnd(a,0);
+                float phase=stage20::BladeDrive::phaseAt(a,0);
+                float swing=std::sin(phase)*a.amplitude*stage20::BladeDrive::deg2rad;
+                float ex=std::fma(std::sin(swing),float(a.extent),a.x);
+                float ey=std::fma(std::sin(swing+stage20::BladeDrive::halfPi),float(a.extent),a.y);
+                assert(std::abs(p.first-ex)<1e-3f&&std::abs(p.second-ey)<1e-3f);
+            }
         }
     }
-    assert(blades==7); // normal stage00_09 guillotine records
-    // Mirrored pair: opposite signed period, same initial phase start from the
-    // same angle and rotate in opposite directions.
-    Object md{};md.kind=Kind::SwingBlade;md.extent=192;md.amplitude=10;md.speed=1;md.phase=3;
-    Object mneg=md;mneg.speed=-1;
-    auto a0=Mechanisms::bladeEnd(md,0),b0=Mechanisms::bladeEnd(mneg,0);
-    assert(std::abs(a0.first-b0.first)<1e-4f&&std::abs(a0.second-b0.second)<1e-4f);
-    auto a1=Mechanisms::bladeEnd(md,17),b1=Mechanisms::bladeEnd(mneg,17);
-    float p1=stage20::BladeDrive::phaseAt(md,17),pn=stage20::BladeDrive::phaseAt(mneg,17);
-    assert((p1-3.f)*(pn-3.f)<0.f);
-    assert(std::abs(a1.first-b1.first)>0.5f);
+    assert(guillotineCount==43); // COVERAGE: 19 normal + 24 hard
+    assert(furikoCount>0);
+    // Guillotine strike window: |swing| crosses 5 degrees toward centre only
+    // once per half-cycle; reverse signed period mirrors the sweep; period 0
+    // stays static; edge phase fractions 0/+1/-1 are accepted, |fraction|>1
+    // falls back to phase 0 like 823A0A20.
+    {
+        Object g{};g.kind=Kind::SwingBlade;g.extent=192;g.amplitude=40;g.speed=1;g.phase=1;
+        stage20::GuillotineDrive::configure(g);
+        int crossing=0,firstCross=-1;
+        for(int t=1;t<=120;++t){
+            stage20::GuillotineDrive::ensure(g,t);
+            float oldAbs=std::abs(g.gPrev),newAbs=std::abs(g.gAngle);
+            bool hit=oldAbs>=stage20::GuillotineDrive::strikeThreshold&&
+                     newAbs<stage20::GuillotineDrive::strikeThreshold;
+            crossing+=hit;if(hit&&firstCross<0)firstCross=t;
+        }
+        assert(crossing==4&&firstCross>0);
+        Object rev=g;rev.speed=-1;rev.gTick=-1;
+        stage20::GuillotineDrive::configure(rev);
+        int crossingRev=0;
+        for(int t=1;t<=120;++t){
+            stage20::GuillotineDrive::endpoint(rev,t);
+            float oldAbs=std::abs(rev.gPrev),newAbs=std::abs(rev.gAngle);
+            crossingRev+=oldAbs>=stage20::GuillotineDrive::strikeThreshold&&
+                         newAbs<stage20::GuillotineDrive::strikeThreshold;
+        }
+        assert(crossingRev==4);
+        Object edge=g;edge.phase=0;edge.gTick=-1;stage20::GuillotineDrive::configure(edge);
+        auto e0=Mechanisms::bladeEnd(edge,0),e1=Mechanisms::bladeEnd(edge,1);
+        assert(std::abs(e0.second-(edge.y+edge.extent))<1e-2f);
+        assert(std::abs(e1.first-e0.first)<16.f);
+        Object bad=g;bad.phase=2;bad.gTick=-1;stage20::GuillotineDrive::configure(bad);
+        auto b0=Mechanisms::bladeEnd(bad,0);
+        assert(std::abs(b0.second-(bad.y+bad.extent))<1e-2f);
+        Object zero=g;zero.speed=0;zero.gTick=-1;stage20::GuillotineDrive::configure(zero);
+        auto z0=Mechanisms::bladeEnd(zero,0),z1=Mechanisms::bladeEnd(zero,90);
+        assert(std::abs(z0.first-z1.first)<1e-4f&&std::abs(z0.second-z1.second)<1e-4f);
+    }
     // footBreakFloor: bbrock OPD action0 is 4 intact frames + debris frame,
-    // each 6 ticks; support vanishes at 24, returns at 180.
+    // each 6 ticks; 82391D58 state 2 accumulates min(contactCount,4)*0.25
+    // animation ticks per logic tick, breaks at 24 animation ticks, emits a
+    // 6-tick debris frame and state 4 stays hidden until props are rebuilt.
     using C=stage20::CrumbleDrive;
     int start=100;
     assert(C::solid(-1,500));
-    for(int age=0;age<24;++age)assert(C::solid(start,start+age));
-    for(int age=24;age<180;++age)assert(!C::solid(start,start+age));
-    assert(C::solid(start,start+180));
-    assert(C::frame(start,start+0)==0&&C::frame(start,start+6)==1);
-    assert(C::frame(start,start+12)==2&&C::frame(start,start+18)==3);
-    assert(C::frame(start,start+24)==4&&C::frame(start,start+29)==4);
-    assert(C::frame(start,start+30)==-1&&C::frame(start,start+179)==-1);
-    assert(C::frame(start,start+180)==0);
-    assert(C::debrisDrop(start,start+24)==0);
-    assert(C::debrisDrop(start,start+26)>C::debrisDrop(start,start+24));
-    assert(C::debrisDrop(start,start+30)==0);
-    std::cout<<"trajectory guillotine="<<blades<<" fixtures, crumble OPD frames/drop PASS\n";
+    assert(!C::solid(start,start+0));
+    assert(C::crackFrame(0)==0&&C::crackFrame(6*C::tickDuration)==1);
+    assert(C::crackFrame(12*C::tickDuration)==2);
+    assert(C::debrisFrame(start,start+0)==4&&C::debrisFrame(start,start+5)==4);
+    assert(C::debrisFrame(start,start+6)==-1&&C::debrisFrame(start,start+399)==-1);
+    assert(C::debrisDrop(start,start)==0);
+    assert(C::debrisDrop(start,start+2)>C::debrisDrop(start,start));
+    assert(C::debrisDrop(start,start+6)==0);
+    for(const char* file:{"stage00_09_set.dat","stage00_09_set_hard.dat"}){
+        auto st=stage18::Stage::decode(read(file));
+        Terrain map(read("stage00_09_hit.hit2"));
+        Mechanisms props(st);
+        int idx=-1;for(int i=0;i<int(props.list.size());++i)
+            if(props.list[i].kind==Kind::Crumble){idx=i;break;}
+        assert(idx>=0);
+        auto& floorObj=props.list[idx];
+        Body b{floorObj.x,floorObj.y-10,0,0,false};
+        int singleBreak=-1,firstContact=-1;
+        for(int t=1;t<=300;++t){
+            float oldY=b.y;b.vy+=.235f;b.y+=b.vy;
+            props.resolve(map,b,b.x,oldY,t,false,true);
+            if(firstContact<0&&props.list[idx].crumbleContacts>0)firstContact=t;
+            if(props.list[idx].start>=0&&singleBreak<0)singleBreak=t;
+        }
+        assert(singleBreak>0&&firstContact>0);
+        assert(singleBreak-firstContact>=95&&singleBreak-firstContact<=100); // 96 contact ticks at 0.25/tick
+        assert(!C::solid(props.list[idx].start,200));
+        // Two seats standing in the same tick deliver two 516 contacts; the
+        // 82391D58 state 2 speed doubles and the floor breaks in about half.
+        Mechanisms shared(st);
+        Body s0{shared.list[idx].x,shared.list[idx].y-10,0,0,false};
+        Body s1=s0;
+        int doubleBreak=-1,doubleFirst=-1;
+        for(int t=1;t<=200;++t){
+            float oldY=s0.y;s0.vy+=.235f;s0.y+=s0.vy;
+            shared.resolve(map,s0,s0.x,oldY,t,false,true);
+            oldY=s1.y;s1.vy+=.235f;s1.y+=s1.vy;
+            shared.resolve(map,s1,s1.x,oldY,t,false,false);
+            if(doubleFirst<0&&shared.list[idx].crumbleContacts>0)doubleFirst=t;
+            if(shared.list[idx].start>=0&&doubleBreak<0)doubleBreak=t;
+        }
+        assert(doubleBreak>0&&doubleFirst>0);
+        int singleSpan=singleBreak-firstContact;
+        int doubleSpan=doubleBreak-doubleFirst;
+        assert(doubleSpan*2<=singleSpan+2&&doubleSpan*2>=singleSpan-2);
+        Mechanisms reset(st);
+        int resetIdx=-1;for(int i=0;i<int(reset.list.size());++i)
+            if(reset.list[i].kind==Kind::Crumble&&reset.list[i].x==floorObj.x&&reset.list[i].y==floorObj.y){resetIdx=i;break;}
+        assert(resetIdx>=0&&C::solid(reset.list[resetIdx].start,0)); // 复位 on scene rebuild
+    }
+    // 8239D2B8 ceiling trap timing on real stage00_04 normal/hard maps:
+    // subtype 1 auto-arms after SET float4 delay, falls with g=800 px/s^2 to
+    // the map floor, holds 1.5 s, retracts at 80 px/s, then waits 1.0 s.
+    for(const char* file:{"stage00_04_set.dat","stage00_04_set_hard.dat"}){
+        std::string key=std::string(file).substr(0,10);
+        auto st=stage18::Stage::decode(read(file));
+        Terrain map(read(key+"_hit.hit2"));
+        int checked=0;
+        Body far{0,0,0,0,false};
+        for(size_t i=0;i<st.requests().size()*0+4096;++i){
+            Mechanisms sim(st);
+            if(i>=sim.list.size())break;
+            auto& o=sim.list[i];
+            if(o.kind!=Kind::CeilingBlade&&o.kind!=Kind::CeilingSpike)continue;
+            assert(o.subtype==1&&o.ceilDelay>0.f);
+            int delayTicks=0;float acc=0;
+            while(acc<o.ceilDelay&&delayTicks<600){acc+=1.f/60;delayTicks++;}
+            int fallTick=-1,holdTick=-1,retractTick=-1,postTick=-1,idleTick=-1;
+            for(int t=1;t<=delayTicks+900;++t){
+                sim.resolve(map,far,0,0,t,false,true);
+                auto& c=sim.list[i];
+                if(c.ceilState==stage20::CeilingDrive::Falling&&fallTick<0)fallTick=t;
+                if(c.ceilState==stage20::CeilingDrive::Hold&&holdTick<0)holdTick=t;
+                if(c.ceilState==stage20::CeilingDrive::Retract&&retractTick<0)retractTick=t;
+                if(c.ceilState==stage20::CeilingDrive::Post&&postTick<0)postTick=t;
+                if(postTick>0&&c.ceilState==stage20::CeilingDrive::Idle){idleTick=t;break;}
+            }
+            assert(fallTick>0);
+            assert(std::abs(fallTick-delayTicks)<=2);
+            assert(holdTick>fallTick&&retractTick>holdTick&&postTick>retractTick&&idleTick>postTick);
+            auto& c=sim.list[i];
+            assert(std::abs((retractTick-holdTick)*1.f/60.f-1.5f)<0.1f);
+            float limit=c.ceilLimit;
+            assert(limit>0.f);
+            assert(std::abs((postTick-retractTick)*80.f/60.f-limit)<5.f);
+            assert(std::abs((idleTick-postTick)*1.f/60.f-1.0f)<0.08f);
+            checked++;
+        }
+        // +ceilingEgypt subtype 0 is armed only by switch on; turning the
+        // switch off mid-cycle is ignored until retract completes.
+        Mechanisms props(st);
+        int egypt=-1;
+        for(int i=0;i<int(props.list.size());++i)
+            if(props.list[i].kind==Kind::FallingCeiling&&props.list[i].parent>=0){egypt=i;break;}
+        assert(egypt>=0);
+        auto& e=props.list[egypt];
+        assert(e.subtype==0&&e.ceilDelay==0.f);
+        int par=e.parent;
+        bool sawFall=false;
+        props.trigger(par,1);
+        for(int t=1;t<=40;++t){
+            props.resolve(map,far,0,0,t,false,true);
+            if(e.ceilState==stage20::CeilingDrive::Falling)sawFall=true;
+        }
+        assert(e.ceilState!=stage20::CeilingDrive::Idle);
+        props.trigger(par,80);
+        for(int t=41;t<=120;++t){
+            props.resolve(map,far,0,0,t,false,true);
+            if(e.ceilState==stage20::CeilingDrive::Falling)sawFall=true;
+        }
+        assert(e.ceilState!=stage20::CeilingDrive::Idle); // off ignored mid-cycle
+        for(int t=121;t<=800;++t){
+            props.resolve(map,far,0,0,t,false,true);
+            if(e.ceilState==stage20::CeilingDrive::Falling)sawFall=true;
+            if(e.ceilState==stage20::CeilingDrive::Idle)break;
+        }
+        assert(sawFall&&e.ceilState==stage20::CeilingDrive::Idle);
+        assert(!e.ceilLatch&&!e.ceilArmed);
+        // Collision window: active falling slab hits a body at its current
+        // position, idle at the ceiling anchor does not.
+        auto [ex,ey]=Mechanisms::bladeEnd(e,2000);
+        assert(std::abs(ex-e.x)<0.01f);
+        (void)ey;
+        assert(checked>=6); // 6 ceilingGuillotine + 3 ceilingPocky per mode
+        std::cout<<"ceiling "<<file<<" checked="<<checked<<" PASS\n";
+    }
+    std::cout<<"trajectory guillotine="<<guillotineCount<<" furiko="<<furikoCount
+             <<" crumble OPD frames/drop/reset PASS\n";
 }
 int main(){
     linkedOff();

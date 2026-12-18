@@ -55,3 +55,11 @@ P27 未改动既有火柱、轨道、闸门和翻转地板对照，原命令仍�
 
 - `BladeDrive`（hazards/mechanisms.hpp）按原版 `sub_8239FCD8`、`sub_8239FF40`、`sub_823A03A8`、`sub_822D2870` 实现 `guillotine`：SET 字段为 extent、amplitude 度、period 秒（带符号）、初始 phase 弧度；相位 `phase += 2π/period/60`，按 `phase - trunc(phase/(2π))*2π` 归一，摆动 `angle=sin(phase)*rad(amplitude)`，端点 `pivot + extent*(sin(angle), cos(angle))`。`logs/R2/blade_verify.py` 6 组参数×181 帧对照 TU2 原函数通过（容差 0.01，standard sin 与原 sinf 多项式微小差）。period=0 的 SET 项做静态保护并记为未覆盖边界。
 - `CrumbleDrive`（`footBreakFloor`）共用 bbrock00/01/02 action0 的 4×6 完好帧+6 tick 碎屑；支撑 24 tick 消失、30 tick 后隐藏、180 tick 重生沿用 P26 值；碎屑按玩家同款 0.235 重力步产生共用下落偏移。普通/困难帧边界测试在 `test_rules.cpp`。
+
+## P27 R3（原函数判定：掉落地板、闸刀、天花板陷阱、多人承载）
+
+- 修正 R2 类错配：`8239FCD8/8239FF40/823A03A8/823A0480` 属于 vtable `0x821e7080` 的 `furiko`（摆长表 `{96,160,224,288,224}`、命中方形半宽 12/25），`BladeDrive` 现用于 `furiko`；`guillotine` 使用 own vtable `0x821e7158` 的 `823A0A20`（SET 字段 word0 subtype/word4 长度/float8 振幅/float12 相位分数/float16 带符号周期）与 `823A0D68`（相位 2π/period、5° 交叉窗 `0x821d5fbc`）。`GuillotineDrive` 与 `BladeDrive` 由 `logs/R3/blade_verify.py` 对真实普通/困难 SET 参数、反向、相位边缘与周期 0 逐帧差分通过；`logs/R3/furiko_shape.py` 反解 823A0480 命中方形。
+- `footBreakFloor`：`82391AD0` loader、`82391D58` 状态机按 516 接触消息计数 +256，动画每 tick 推进 `min(count,4)*0.25`，目标为 24 动画 tick × TU2 帧时长 `0x821d4848`（单席 97 tick、两席同帧 49 tick、四席 25 tick）；6 tick 碎屑后 state4 永久隐藏且无 180 tick 重生，重建 props 复位。`logs/R3/floor_verify.py` 用原 `82391AD0/82391D58/82392140/823D3330` 对单席/两席同帧/四席/八席/subtype2/间歇空隙/混合计数逐 tick 差分通过；`logs/R3/player_r3.cpp` 通过真实 `Play`/`Coop` 玩家更新在 stage4/8 普通困难单席与两席同帧验证。
+- `ceilingEgypt/ceilingGuillotine/ceilingPocky`：实现共享 `8239D2B8` 状态机及 `8239D640` 消息处理（subtype1 按 SET float4 延迟自动循环；subtype0 +ceilingEgypt 开关 521/522=on 武装单次，关电平忽略），使用原常量 g=800、回弹 0.5、保持 1.5s、回收 80、后等 1.0s；`logs/R3/ceiling_verify.py` 与原函数逐 tick 差分通过（8 组真实/边缘参数）。命中盒宽度与伤害 raw 仍沿用端口既有值（见限制）。
+- 移动平台多人：`logs/R3/player_r3.cpp` 在 stage5/8/9/10 普通困难验证两席同帧乘客逐 tick 跟随，及 seat1 失活（hp=0/掉线模拟）后的释放与 seat0 继续承载。
+- R3 回归：hazards/test.sh、test_locks、machinery、shapes、check26、fire/gate/rail 原版对照与三个 R3 差分脚本全 PASS；十带 8/10（s4/s6 由上述原函数修正触发首分歧，见 `logs/R3/REPORT.md`），route hard 段因同源 furiko 修正失败（未改 campaign/route 原件）。
