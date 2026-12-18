@@ -3,6 +3,7 @@
 #include <bit>
 #include <iostream>
 #include <set>
+#include <tuple>
 
 using world22::Spells;
 using roster22::Loadout;
@@ -17,11 +18,14 @@ static Terrain hall(){
     }
     return Terrain(bytes);
 }
-static auto skill(int id){
+static auto skill(int id,int level=0){
     Loadout g;
     for(int h=0;h<g.size();++h){
         assert(g.reset(h));
-        if(g.restore(h,g.weaponId(),g.armorId(),id))return g;
+        if(g.restore(h,g.weaponId(),g.armorId(),id)){
+            assert(g.setSkillLevel(level));
+            return g;
+        }
     }
     assert(false);return g;
 }
@@ -44,7 +48,7 @@ struct Trial {
     Loadout gear;
     topology19::Body body{500,400};
     int dir;
-    explicit Trial(int id,int face=1):gear(skill(id)),dir(face){
+    explicit Trial(int id,int face=1,int level=0):gear(skill(id,level)),dir(face){
         auto failedMp=gear.selected()->metered()?0:gear.cost()-1;
         auto expected=failedMp;auto initial=gear.digest();
         assert(!shots.cast(gear,failedMp,hp,303,dir,500,380));
@@ -170,6 +174,87 @@ int main(){
     fan.step(map);assert(fan.first().y<fan.shots.active.back().y);
     Trial tracker(2163);tracker.shots.target(548,308);tracker.step(map);assert(tracker.first().vy<0);
     map.block({528,336,544,400},true);
+    // P27 shared-emitter upgrade tiers. Layouts and thresholds come from
+    // original sub_8252B158/sub_8252B578 byte158 and DLC field516.
+    auto knifeAt=[&](int level,int dir){
+        Trial t(1551,dir,level);
+        t.shots.settle(t.gear,t.mp);
+        return t;
+    };
+    for(int level=0;level<9;++level)for(int dir:{1,-1}){
+        auto t=knifeAt(level,dir);
+        int expect=level>=8?3:level>=4?2:1;
+        assert(int(t.shots.active.size())==expect);
+        assert(t.mp==100-t.gear.cost()&&t.shots.serial==1);
+        int dx[3],dy[3];
+        if(level<4){dx[0]=14;dy[0]=-10;}
+        else if(level<8){dx[0]=15;dy[0]=-12;dx[1]=13;dy[1]=-8;}
+        else{dx[0]=14;dy[0]=-10;dx[1]=16;dy[1]=-14;dx[2]=12;dy[2]=-6;}
+        for(int j=0;j<expect;j++){
+            auto& s=t.shots.active[j];
+            assert(s.effect==1551&&s.dir==dir&&s.vx==10.f*dir&&s.vy==0);
+            assert(s.x==500.f+dir*dx[j]&&s.y==380.f+dy[j]);
+            assert(s.lane==j&&s.hitKey()<0);
+        }
+        for(int a=0;a<expect;++a)for(int b=a+1;b<expect;++b)
+            assert(t.shots.active[a].hitKey()!=t.shots.active[b].hitKey());
+    }
+    assert(knifeAt(0,1).gear.digest()!=knifeAt(4,1).gear.digest());
+    // DLC sibling request tables (SubFCaxe/SubFCknife/SoulFCbone). The main
+    // shot is field644=0; levels 4..7 and 8 request sibling indexes 1 and 2.
+    // Original module probes give the per-index offset/velocity rows below.
+    for(int id:{1566,1567,1722})for(int level=0;level<9;++level)for(int dir:{-1,1}){
+        Trial t(id,dir,level);
+        const int expect=level>=8?3:level>=4?2:1;
+        assert(int(t.shots.active.size())==expect);
+        assert(t.mp==100-t.gear.cost()&&t.shots.serial==1);
+        for(int j=0;j<expect;++j){
+            auto& s=t.shots.active[j];
+            assert(s.effect==id&&s.dir==dir&&s.lane==j&&s.hitKey()<0);
+            float dx=0,dy=0,vx=0,vy=0;
+            if(id==1566){
+                constexpr float p[][2]={{60,-330},{100,-310},{140,-290}};
+                vx=p[j][0]*dir;vy=p[j][1];
+            }else if(id==1722){
+                constexpr float p[][2]={{60,-330},{80,-330},{100,-330}};
+                vx=p[j][0]*dir;vy=p[j][1];
+            }else{
+                constexpr float xo[]={0,-4,-12},yo[]={-4,0,4};
+                dx=dir*(8.f+xo[j]);dy=-4.f+yo[j];
+                vx=300.f*dir;vy=0;
+            }
+            assert(s.x==500.f+dx&&s.y==380.f+dy);
+            assert(std::abs(s.vx*60-vx)<1e-4&&std::abs(s.vy*60-vy)<1e-4);
+        }
+        for(int a=0;a<expect;++a)for(int b=a+1;b<expect;++b)
+            assert(t.shots.active[a].hitKey()!=t.shots.active[b].hitKey());
+    }
+    for(int id:{1551,1566,1567,1722}){
+        Trial t(id,1,8);
+        t.shots.active.clear();t.gear.cooldown=0;t.mp=100;
+        for(int n=0;n<6;++n){
+            world22::Spell s;assert(t.shots.room());
+            s.effect=id;s.ttl=30;s.x=10*n;s.y=10;s.damage=1;s.serial=900+n;
+            t.shots.active.push_back(s);
+        }
+        // 6 existing + 3 required exceeds 8: reject without charging MP.
+        int mp=t.mp,serial=t.shots.serial;
+        assert(!t.shots.cast(t.gear,mp,t.hp,303,1,500,380));
+        assert(mp==t.mp&&t.shots.serial==serial);
+    }
+    {
+        Trial t(1551,1,4);
+        t.shots.active.clear();t.gear.cooldown=0;t.mp=100;
+        for(int n=0;n<7;++n){
+            world22::Spell s;assert(t.shots.room());
+            s.effect=1551;s.ttl=30;s.x=10*n;s.y=10;s.damage=1;s.serial=900+n;
+            t.shots.active.push_back(s);
+        }
+        // 7 existing + 2 required exceeds 8: reject without charging MP.
+        int mp=t.mp,serial=t.shots.serial;
+        assert(!t.shots.cast(t.gear,mp,t.hp,303,1,500,380));
+        assert(mp==t.mp&&t.shots.serial==serial);
+    }
     Trial bolt(1555),beam(1867);
     bolt.step(map,6);assert(bolt.first().vx<0);
     beam.step(map,12);assert(beam.first().width()<29);

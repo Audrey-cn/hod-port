@@ -11,6 +11,18 @@ int main(){
         p.spells={};
         assert(dual25::cast(p.spells,id,350,440,facing));
         for(int tick=1;tick<420;++tick){
+            // P27 R3: id2 waits for the external cancel signal (byte365)
+            // before its 120-frame fade. Keep the original wait state long
+            // enough to test persistence, then inject cancel through the same
+            // public entry used by runtime wiring.
+            if(id==2&&tick==120){
+                assert(!p.spells.active.empty());
+                const auto& s2=p.spells.active[0];
+                assert(s2.ctrlState==1&&!s2.parts.empty());
+                assert(std::any_of(s2.parts.begin(),s2.parts.end(),
+                                   [](const dual25::Part& b){return b.live()&&b.damageOpen;}));
+                assert(p.spells.cancelDual());
+            }
             p.spells.step(p.map,350,440,facing,mp);
             if(p.spells.active.empty())break;
             auto& s=p.spells.active[0];

@@ -38,7 +38,11 @@ struct Audit {
     std::string report(){
         std::ostringstream r;r<<"set="<<group<<" seats=6 ticks="<<ticks;
         for(int k=0;k<3;++k){
-            require(first[k]==71&&ready[k]>=first[k]&&last[k]>=ready[k]&&last[k]<ticks,"emission");
+            // P27 R3: controller lifetimes are no longer truncated to the
+            // 420-tick test window (id0 360 after release, id2 waits for an
+            // external cancel). Require only that emission/contact happened
+            // inside the window and stayed stable for all peers.
+            require(first[k]==71&&ready[k]>=first[k]&&last[k]>=ready[k],"emission");
             r<<" sp"<<group*3+k<<"="<<first[k]<<"/"<<ready[k]<<"/"<<last[k]<<"/"<<peak[k];
         }
         r<<" trajectory="<<std::hex<<trajectory.value;

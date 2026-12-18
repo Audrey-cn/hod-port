@@ -43,9 +43,15 @@ inline bool cast(world22::Spells& spells,int id,float x,float y,int dir,int hero
     s.serial=++spells.serial;s.family=9;s.phase=id;s.dir=dir;
     s.effect=shot.skill;s.lane=shot.variant;
     s.nextHit=releaseTick;s.damage=p.power;s.repeat=p.interval;
-    // The actor lock starts on acceptance. Child lifetimes are independent
-    // estimates while no individual effect object's end signal is available.
-    s.ttl=releaseTick+lastTick(id,p.ticks);
+    // P27 R3: UNON character action lock is stored separately from the
+    // effect controller lifetime (which can outlive the lock or, for id2,
+    // wait indefinitely for an external cancel signal).
+    s.lockTicks=p.ticks;
+    s.ctrlState=1;s.ctrlStateAt=0;s.ctrlReady=false;s.cancelPending=false;s.cancelAt=-1;
+    s.ctrlStop=lastTick(id,p.ticks);
+    if(id==2){s.ctrlState=0;s.ctrlStop=indefiniteTicks;}
+    if(id==3){s.ctrlStop=153;} // controller stops at153; children live to192
+    s.ttl=releaseTick+(id==3?lastTick(id,p.ticks):s.ctrlStop);
     s.bounces=p.hits;
     s.x=s.originX=x;s.y=s.originY=y;
     spells.active.push_back(std::move(s));

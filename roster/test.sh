@@ -13,3 +13,5 @@ if [[ $# -eq 2 ]]; then
 fi
 clang++ -std=c++20 -Wall -Wextra -Werror -O1 -g -fsanitize=undefined,address -fno-sanitize-recover=all check_spells.cpp ../topology/topology.cpp -o private/check_spells
 private/check_spells
+clang++ -std=c++20 -Wall -Wextra -Werror -O1 -g -fsanitize=undefined,address -fno-sanitize-recover=all check_upgrade.cpp ../topology/topology.cpp -o private/check_upgrade
+private/check_upgrade

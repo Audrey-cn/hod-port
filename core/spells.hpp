@@ -19,9 +19,20 @@ struct Spell {
     float x=0, y=0, vx=0, vy=0;
     Pattern form=Pattern::Unbound;
     int lane=0, phase=0, nextHit=0, repeat=0, bounces=0, upkeep=0, period=0;
+    // P27 R3 lifecycle split for family 9.  lockTicks is the UNON character
+    // action lock; ctrlState/ctrlStateAt/ctrlStop/ctrlReady/cancelPending are
+    // the original effect-controller state (separate from child part ttl,
+    // damage windows and visual survival).
+    int lockTicks=0, ctrlState=1, ctrlStateAt=0, ctrlStop=0;
+    int ctrlReadyAt=0, cancelAt=-1;
+    bool ctrlReady=false, cancelPending=false;
     float rx=7,ry=7,originX=0,originY=0;
     std::vector<dual25::Part> parts;
     int partIndex=-1;
+    // Mirrors generic effect virtual stop/cancel slot +92 (sub_8249C260):
+    // stb 1 -> byte365. Controllers react on their next update; the part is
+    // destroyed only after the controller's own fade/destroy sequence.
+    void cancel(){cancelPending=true;}
     template<class Test>bool testHit(Test&& touches){
         if(!canHit())return false;
         if(family!=9)return touches(left(),top(),width(),height());
@@ -99,8 +110,11 @@ struct Spell {
         d.real(rx);d.real(ry);d.real(originX);d.real(originY);
         if(family==9){
             d.add(parts.size());d.add(partIndex);
+            for(int n:{lockTicks,ctrlState,ctrlStateAt,ctrlStop,ctrlReadyAt,cancelAt,
+                       int(ctrlReady),int(cancelPending)})d.add(n);
             for(const auto& p:parts){
-                for(int n:{p.index,p.variant,p.kind,p.age,p.ttl,p.nextHit,p.hits})d.add(n);
+                for(int n:{p.index,p.variant,p.kind,p.age,p.ttl,p.nextHit,p.hits,
+                           p.hitEnd,int(p.damageOpen),int(p.destroyed)})d.add(n);
                 for(float v:{p.x,p.y,p.ox,p.oy,p.vx,p.vy,p.rx,p.ry})d.real(v);
             }
         }
@@ -164,6 +178,14 @@ struct Spells {
         if(!k||hp<=0||maxHp<=0||hp>maxHp||serial>=108000||
            (facing!=1&&facing!=-1)||!std::isfinite(x)||!std::isfinite(y))return false;
         const int n=k->id==2066?2:count(k->pattern);
+        const int level=gear.skillLevel();
+        // sub_8252B158 byte158 and DLC field516: levels 4..7 add one
+        // sibling projectile, level 8 adds two. Measured for base knife 1551
+        // and the DLC modules SubFCaxe 1566, SubFCknife 1567, SoulFCbone 1722.
+        // Original siblings are requested only from the main shot (field644=0)
+        // and inherit its spawn position; each sibling uses its own table index.
+        const bool multicapable=k->id==1551||k->id==1566||k->id==1567||k->id==1722;
+        const int extra=multicapable?(level>=8?2:level>=4?1:0):0;
         if(k->pattern==Pattern::Heal&&hp==maxHp)return false;
         int instances=0,last=-1;
         for(auto& s:active)if(s.ttl>s.age&&s.effect==k->id){
@@ -171,11 +193,13 @@ struct Spells {
             if(k->sustain()){s.ttl=0;return false;}
             if(last!=s.serial){++instances;last=s.serial;}
         }
-        if(instances>=std::max(k->count,1)||active.size()+n>8)return false;
+        if(instances>=std::max(k->count,1)||active.size()+n+extra>8)return false;
         if(k->metered()?!gear.beginChannel(mp):!gear.commit(mp))return false;
         if(k->pattern==Pattern::Heal)hp+=std::min(-k->power,maxHp-hp);
         ++serial;
-        for(int i=0;i<n;++i)spawn(k->family,k->id,facing,std::max(0,k->power),x,y,k,i);
+        for(int i=0;i<n;++i)spawn(k->family,k->id,facing,std::max(0,k->power),x,y,k,i,level,0);
+        for(int j=1;j<=extra;++j)
+            spawn(k->family,k->id,facing,std::max(0,k->power),x,y,k,0,level,j);
         return true;
     }
     // Used by replay probes for pre-existing projectiles, without a player.
@@ -187,6 +211,18 @@ struct Spells {
         spawn(family,effect,dir,damage,x,y,index<0?nullptr:&roster22::skills[index],0);
     }
     void spend(int id){for(auto& s:active)if(s.serial==id)s.ttl=0;}
+    // External cancel for class-11/dual controllers (serial 0 = all). This is
+    // the port of virtual slot +92 (sub_8249C260 byte365=1): id1/id2/id7 start
+    // their fade/destroy sequence; other ids ignore it as in the original
+    // controllers. Runtime wiring on owner hurt/death/cancel belongs to the
+    // integration boundary (see logs/INTEGRATION.md).
+    bool cancelDual(int serial=0){
+        bool any=false;
+        for(auto& s:active)if(s.family==9&&(!serial||s.serial==serial)){
+            s.cancel();any=true;
+        }
+        return any;
+    }
 
     // P14 sub_824501D0 charges SOUL+42 multiplied by elapsed seconds.
     // At the fixed simulation rate one tick costs exactly rate/60 MP.
@@ -218,10 +254,10 @@ struct Spells {
 private:
     // Numeric kinematics are native approximations unless documented with a
     // source cue. Durations refer to 60 Hz gameplay ticks, never presentation.
-    void spawn(int family,int id,int dir,int damage,float x,float y,const roster22::Skill* k,int index){
+    void spawn(int family,int id,int dir,int damage,float x,float y,const roster22::Skill* k,int index,int level=0,int sub=0){
         Spell s;
         s.serial=serial;s.family=family;s.effect=id;s.dir=dir;s.damage=damage;
-        s.originX=s.x=x;s.originY=s.y=y;s.ttl=65;s.lane=index;
+        s.originX=s.x=x;s.originY=s.y=y;s.ttl=65;s.lane=index+sub;
         s.form=k?k->pattern:Pattern::Unbound;
         using enum Pattern;
         switch(s.form){
@@ -269,11 +305,24 @@ private:
             s.ttl=108001;
         }
         // Verified launch constants from the supplied DLC shot modules.
-        // 60 simulation steps/s. No upgrade-level index is bound yet, so
-        // use the first of the three per-level velocity pairs for axe/bone.
+        // 60 simulation steps/s. P27 binds skill level 0..8: byte158 /
+        // field516 thresholds 4 and 8 select the multi-projectile layout
+        // and the three velocity pairs measured in module data.
         switch(id){
         case 1551: // Base knife, 8252B158 and 8252B578.
-            s.x+=dir*14;s.y-=10;s.vx=600.f/60;s.vy=0;break;
+            // byte158 selects one of three measured spawn layouts:
+            // 0..3 single, 4..7 two, 8 three. sub is the sibling index.
+            {
+                float dx=14,dy=-10;
+                if(sub==0){
+                    if(level>=4&&level<8){dx=15;dy=-12;}
+                }else if(sub==1){
+                    dx=level>=8?16:13;dy=level>=8?-14:-8;
+                }else{
+                    dx=12;dy=-6;
+                }
+                s.x+=dir*dx;s.y+=dy;s.vx=600.f/60;s.vy=0;break;
+            }
         case 2066:
             // dllshotGlyphGlobus 84791BD0 creates one secondary request.
             // 847A5278 builds +/-pi/12, 84792160 applies 400 px/s.
@@ -284,8 +333,30 @@ private:
         case 1563:s.vx=350.f/60;s.vy=-100.f/60;s.ttl=120;break;
         case 1564:s.vx=120.f/60;s.ttl=300;break;
         case 1565:s.vx=100.f/60;s.vy=0;s.ttl=1800;break;
-        case 1566:case 1722:s.vx=60.f/60;s.vy=-330.f/60;s.ttl=600;break;
-        case 1567:s.vx=300.f/60;s.vy=0;s.ttl=300;break;
+        case 1566:{ // SubFCaxe: three pairs at module+7412 selected by field644.
+            // Original probe (field516 level): main idx0 plus sibling requests
+            // idx1/2 at levels 4..7/8; all spawn at the same origin.
+            constexpr float pair[][2]={{60,-330},{100,-310},{140,-290}};
+            const int b=std::clamp(sub,0,2);
+            s.vx=pair[b][0]/60;s.vy=pair[b][1]/60;s.ttl=600;break;
+        }
+        case 1722:{ // SoulFCbone: three pairs at module+7412 selected by field644.
+            // Per-shot timing fields at module+7444/+7456 are 0,0.04,0.02 and
+            // 0,4,2; they affect the module's six-frame visual cycle, not the
+            // launch velocity. Siblings spawn at the same origin.
+            constexpr float pair[][2]={{60,-330},{80,-330},{100,-330}};
+            const int b=std::clamp(sub,0,2);
+            s.vx=pair[b][0]/60;s.vy=pair[b][1]/60;s.ttl=600;break;
+        }
+        case 1567:{ // SubFCknife: x offsets {0,-4,-12}, y {-4,0,4} at
+            // module+7412/+7424 plus the field788-gated (+8,-4) forward/rise
+            // shift (slot1404 true for the main shot). Probe: dir=+1 spawns
+            // (508,372)/(504,376)/(496,380), dir=-1 mirrors x, vx=300*dir.
+            constexpr float xo[]={0,-4,-12},yo[]={-4,0,4};
+            const int b=std::clamp(sub,0,2);
+            s.x+=dir*(8.f+xo[b]);s.y+=-4.f+yo[b];
+            s.vx=300.f/60;s.vy=0;s.ttl=300;break;
+        }
         }
         s.vx*=dir;
         active.push_back(s);
