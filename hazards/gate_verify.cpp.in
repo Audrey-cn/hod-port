@@ -42,8 +42,9 @@ IGNORE(82599310) IGNORE(8238AFB8) IGNORE(823BCE28) IGNORE(823BCCF0)
 UNREACHED(824761F0) UNREACHED(82372518) UNREACHED(825BECC0)
 UNREACHED(825FC4B0) UNREACHED(82393C08) UNREACHED(82372C10)
 int pulses;
-void sub_823A82D0(PPCContext&,uint8_t*){++pulses;}
-void sub_82392C40(PPCContext&,uint8_t*){++pulses;}
+uint8_t pulseLevel;
+void sub_823A82D0(PPCContext& c,uint8_t*){++pulses;pulseLevel=load<uint8_t>(c.r3.u32+234);}
+void sub_82392C40(PPCContext& c,uint8_t*){++pulses;pulseLevel=load<uint8_t>(c.r3.u32+253);}
 /* FUNCTIONS */
 void run(void(*fn)(PPCContext&,uint8_t*)){
     PPCContext c{};c.r1.u64=0xfe00;c.r3.u64=obj;c.r4.u64=msg;c.r6.u64=msg;c.f1.f64=1.f/60;
@@ -113,10 +114,16 @@ int switches(bool plate,bool initial){
         put<uint8_t>(obj+234,initial);put<uint8_t>(obj+252,!initial);
         set(0x829236a8,1); // normalize the pose multiplier, not the timer
     }
+    int previousPulses=0;
     for(int i=0;i<80;++i){
         run(plate?sub_82392850:sub_823A7E18);
         float f=SwitchDrive::pose(plate,i);
-        assert(pulses==(f>=1));
+        if(pulses>previousPulses){
+            // The broadcast carries the new absolute level, never the stale one.
+            assert(pulseLevel==(plate?byte(253):byte(234)));
+            if(!plate&&initial)assert(pulseLevel==0);
+        }
+        assert(pulses==(f>=1));previousPulses=pulses;
         if(plate){
             if(i<=SwitchDrive::delay(true))assert(get(256)==-4*(1-f));
             assert(state()==(f>=1?3:2));assert(byte(253)==(f>=1));
@@ -127,6 +134,28 @@ int switches(bool plate,bool initial){
         }
     }
     return 80;
+}
+int plateRelease(){
+    reset(1);
+    put(obj+288,0);put(obj+236,0); // shipped footSwitch: word1=0, momentary
+    pulses=0;pulseLevel=0;
+    PlateDrive d;
+    int previous=0,lastContact=-1;
+    for(int i=0;i<70;++i){
+        bool contact=i<20;
+        put(obj+288,uint32_t(contact));
+        run(sub_82392850);
+        unsigned e=d.update(contact,i,i,lastContact);
+        if(contact)lastContact=i;
+        int expected=d.phase==PlateDrive::Idle?1:d.phase==PlateDrive::Pressing?2:
+                     d.phase==PlateDrive::On?3:4;
+        assert(state()==expected&&byte(253)==d.active&&byte(252)==d.flag);
+        if(e&PlateDrive::TurnedOn){assert(pulses==previous+1&&pulseLevel==1);previous=pulses;}
+        else if(e&PlateDrive::TurnedOff){assert(pulses==previous+1&&pulseLevel==0);previous=pulses;}
+        else assert(pulses==previous);
+    }
+    assert(previous==2);
+    return 70;
 }
 }
 int main(){
@@ -139,5 +168,6 @@ int main(){
     for(auto len:{-96,-88,-80,80,88,96,224,320})ticks+=gates(false,len>100,len,1.f);
     auto n=switches(false,false)+switches(false,true)+switches(true,false);
     int turns=0;for(float s:{-.1f,0.f,.2f,.5f,1.f})turns+=turn(s);
-    std::printf("PASS TU2: %d gate frames, %d lever/plate frames, %d turnFloor frames, 7 paired base constants\n",ticks,n,turns);
+    int releases=plateRelease();
+    std::printf("PASS TU2: %d gate frames, %d lever/plate frames, %d turnFloor frames, %d plate-release frames, 7 paired base constants\n",ticks,n,turns,releases);
 }

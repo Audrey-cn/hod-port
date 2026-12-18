@@ -40,7 +40,12 @@
                 sprite(f<.25f?25:f<.75f?26:27,0);sprite(24,0);break;
             }
             case Kind::Plate:{
-                float f=a.thrown<0?0:stage20::SwitchDrive::pose(true,t-a.thrown);
+                float f=0;
+                if(a.plate.phase==stage20::PlateDrive::Pressing)
+                    f=stage20::SwitchDrive::pose(true,t-a.plate.pressTick);
+                else if(a.plate.phase==stage20::PlateDrive::On)f=1;
+                else if(a.plate.phase==stage20::PlateDrive::Releasing)
+                    f=1-stage20::SwitchDrive::pose(true,t-a.plate.phaseTick);
                 if(f<1)y+=4*f;
                 sprite(f<1?28:29,0);break;
             }
@@ -78,9 +83,10 @@
             case Kind::Cog:rotated(p,mechanisms,84,0,x,y,1,Mechanisms::angle(a,t));break;
             case Kind::Bell:rotated(p,mechanisms,30,0,x,y,1,Mechanisms::angle(a,t));break;
             case Kind::Pendulum:{
-                float angle=Mechanisms::angle(a,t),d=Mechanisms::length(a);
-                rotated(p,mechanisms,66+a.type,0,x,y,1,angle);
-                actor(p,mechanisms,a.type>=3?65:64,0,x-d*std::sin(angle),y+d*std::cos(angle));
+                float angle=Mechanisms::angle(a,t);
+                auto [ex,ey]=stage20::BladeDrive::endpoint(a,t);
+                rotated(p,mechanisms,66+a.type,0,x,y,1,-angle);
+                actor(p,mechanisms,a.type>=3?65:64,0,ex,ey);
                 break;
             }
             case Kind::Rotor:{
@@ -125,9 +131,14 @@
             case Kind::Turn:
                 actor(p,deviceSheet,0,a.start<0?0:std::max(0,stage20::TurnDrive::frame(age,a.targetX)),x,y);
                 break;
-            case Kind::Crumble:
-                if(a.start<0||age>=180||age<36)actor(p,deviceSheet,2+a.type,a.start<0||age>=180?0:age,x,y+8);
+            case Kind::Crumble:{
+                int frame=a.start<0?stage20::CrumbleDrive::crackFrame(a.crumbleTime)
+                                   :stage20::CrumbleDrive::debrisFrame(a.start,t);
+                if(frame>=0)
+                    actor(p,deviceSheet,2+a.type,frame*stage20::CrumbleDrive::frameTicks,
+                          x,y+8+stage20::CrumbleDrive::debrisDrop(a.start,t));
                 break;
+            }
             case Kind::Crate:actor(p,deviceSheet,5,0,x,y);break;
             case Kind::Maiden:actor(p,deviceSheet,a.start<0||age>=90?7:age<45?10:9,age,x,y);break;
             case Kind::Lamp:actor(p,deviceSheet,11+(t/12)%2,0,x,y);break;

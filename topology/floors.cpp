@@ -52,11 +52,15 @@ MovingFloors::MovingFloors(const stage18::Stage& stage, bool mode) {
 }
 
 void MovingFloors::advance(const stage20::Mechanisms& props,int ticks) noexcept {
-    // 823A7E18 broadcasts 522 when the switch completes its throw.
+    // 823A82D0 broadcasts 522 with the switch's current level when its
+    // 0.2 s throw completes (8239C918 consumes the absolute level). A second
+    // interaction turns the switch off and stops or restarts the linked rail.
     constexpr int delay=stage20::SwitchDrive::delay(false);
-    for(auto& rail:rails_)if(!rail.active && rail.controlX>=0){
-        for(const auto& p:props.list)if(p.kind==stage20::Kind::Lever && p.start>=0 && p.start+delay<=ticks
-            && p.x==rail.controlX && p.y==rail.controlY){rail.receive(522,true);break;}
+    for(auto& rail:rails_)if(rail.controlX>=0){
+        for(const auto& p:props.list)if(p.kind==stage20::Kind::Lever && p.thrown>=0 && p.thrown+delay<=ticks
+            && p.x==rail.controlX && p.y==rail.controlY){
+            rail.receive(522,p.initial!=(p.start>=0));break;
+        }
     }
     advance();
 }

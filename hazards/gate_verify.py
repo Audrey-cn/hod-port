@@ -17,7 +17,8 @@ Base update PC -> TU2 function(s)
 
 This compares the timers, gate directions and movement. Input contact and
 the OPD playback-complete bit are fixture signals. switch angle is normalized
-and footSwitch is tested as a latched plate, as used by the shipped SETs.
+and footSwitch is tested both as a held contact and with its shipped word1=0
+momentary release sequence.
 Texture cropping, collision shape, sound and the original scheduler are
 outside the scope of the oracle.
 """

@@ -12,6 +12,24 @@ uint64_t digest()const {
             include(std::bit_cast<uint32_t>(d.elapsed));include(std::bit_cast<uint32_t>(d.position));
         }
         if(p.kind==Kind::Crate){include(std::bit_cast<uint32_t>(p.x));include(std::bit_cast<uint32_t>(p.y));include(std::bit_cast<uint32_t>(p.vy));}
+        if(p.kind==Kind::Plate){
+            include(uint32_t(p.plate.phase)|(p.plate.flag<<8)|(p.plate.active<<9));
+            include(uint32_t(p.plate.phaseTick));include(uint32_t(p.plate.pressTick));
+            include(uint32_t(p.contactTick));
+        }
+        if(p.kind==Kind::FallingCeiling||p.kind==Kind::CeilingBlade||p.kind==Kind::CeilingSpike){
+            include(uint32_t(p.ceilState)|(p.ceilArmed<<8)|(p.ceilLatch<<9));
+            include(std::bit_cast<uint32_t>(p.ceilTimer));
+            include(std::bit_cast<uint32_t>(p.ceilVel));
+            include(std::bit_cast<uint32_t>(p.ceilPos));
+            include(std::bit_cast<uint32_t>(p.ceilLimit));
+        }
+        if(p.kind==Kind::Crumble){
+            include(std::bit_cast<uint32_t>(p.crumbleTime));
+            include(uint32_t(p.crumbleContactTick));
+            include(uint32_t(p.crumbleContacts));
+        }
+        if(p.pendingTick>=0)include(uint32_t(p.pendingTick)|(p.pendingOn<<31));
     }
     for(const auto& p:pillars){
         include(p.mode|(p.lit<<8)|(p.requested<<9)|(p.next<<10));
@@ -23,9 +41,7 @@ uint64_t digest()const {
     return v;
 }
 bool toggleable(int index)const {
-    for(const auto& a:list)if(a.parent==index&&(a.kind==Kind::Painting||a.kind==Kind::Horizontal||
-        (a.kind==Kind::Gate&&a.subtype)))return true;
-    return false;
+    return size_t(index)<list.size()&&list[size_t(index)].child;
 }
 const Object* exitFor(const Object& a)const {
     if(a.kind==Kind::Frame)return a.parent>=0?&list[size_t(a.parent)]:nullptr;
@@ -49,29 +65,108 @@ bool transport(const topology19::Terrain& map,Body& b,const Object& a)const {
     b={float(x),float(*floor),0,0,true};
     return true;
 }
+// Children receive the switch broadcast at its completion tick.  Gate and
+// fire drives accept a future delivery tick, matching their original
+// message order.  State-carrying children (light/portals, hammer, falling
+// ceiling, projector) change at the same delivery tick instead of at the
+// moment the lever is touched.
+void signalChild(int index,bool on,int delivery,int tick){
+    auto& child=list[size_t(index)];
+    if(child.kind==Kind::Gate||child.kind==Kind::Horizontal){
+        child.advance(tick-1);child.drive.send(on,delivery);child.start=tick;
+    }else if(child.kind==Kind::Fire){
+        pillars[size_t(child.targetX)].send(on,delivery);child.start=tick;
+    }else if(child.kind==Kind::FallingCeiling||child.kind==Kind::CeilingBlade||child.kind==Kind::CeilingSpike){
+        // 8239D640: 522 with a zero level is ignored; 521/522=on sets byte324
+        // only while byte325 is clear. The latch (our ceilLatch) clears at
+        // the end of the retract state, not when the switch turns off.
+        if(!on)return;
+        if(delivery<=tick){
+            if(!child.ceilLatch)CeilingDrive::arm(child);
+            child.start=delivery;child.pendingTick=-1;
+        }else{
+            child.pendingTick=delivery;child.pendingOn=true;
+        }
+    }else if(delivery<=tick){
+        child.start=on?delivery:-1;child.pendingTick=-1;
+    }else{
+        child.pendingTick=delivery;child.pendingOn=on;
+    }
+}
+void signalChildren(int index,bool on,int delivery,int tick){
+    for(size_t j=0;j<list.size();++j)if(list[j].parent==index)signalChild(int(j),on,delivery,tick);
+}
+void applyPending(int tick){
+    for(auto& a:list)if(a.pendingTick>=0&&a.pendingTick<=tick){
+        if(a.kind==Kind::FallingCeiling||a.kind==Kind::CeilingBlade||a.kind==Kind::CeilingSpike){
+            if(a.pendingOn){CeilingDrive::arm(a);a.start=a.pendingTick;}
+        }else{
+            a.start=a.pendingOn?a.pendingTick:-1;
+        }
+        a.pendingTick=-1;
+    }
+}
+// 82392C40 / 82392850. A plate press (and release) changes the level after
+// exactly six update ticks. The contact sample of tick-1 is closed at the
+// head of the next logic tick so every seat's stance contributes once.
+void updatePlates(int tick){
+    for(size_t i=0;i<list.size();++i){
+        auto& a=list[i];
+        if(a.kind!=Kind::Plate||a.processedTick==tick)continue;
+        a.processedTick=tick;
+        bool contact=a.contactTick==tick-1;
+        unsigned event=a.plate.update(contact,tick-1,tick,a.contactTick);
+        if(event&PlateDrive::Pressed){
+            a.thrown=a.plate.pressTick;a.start=a.plate.pressTick;
+            signalChildren(int(i),true,a.plate.phaseTick+PlateDrive::delay,tick);
+        }
+        if(event&PlateDrive::ReleaseStarted)
+            signalChildren(int(i),false,a.plate.phaseTick+PlateDrive::delay,tick);
+        if(event&PlateDrive::TurnedOff)a.start=-1;
+    }
+}
+// 82391D58 state 2: each 516 contact message increments +256 (reset at the
+// end of the update); the model animation advances min(count,4)*0.25 ticks
+// per dt until the 823D3330 24-tick target duration is reached.
+void updateCrumble(int tick){
+    for(auto& a:list)if(a.kind==Kind::Crumble&&a.start<0){
+        if(a.crumbleContactTick==tick-1){
+            int count=std::clamp(a.crumbleContacts,1,4);
+            a.crumbleTime+=float(count)*0.25f*(1.f/60.f);
+            if(a.crumbleTime>=CrumbleDrive::breakTime){
+                a.start=tick;a.crumbleContacts=0;
+            }
+        }
+    }
+}
 void trigger(int index,int tick){
     auto& a=list.at(size_t(index));
     if(a.kind==Kind::Chest&&a.start>=0)return;
     bool on=true;
     int delivery=tick;
     if(a.kind==Kind::Lever||a.kind==Kind::Plate){
-        bool plate=a.kind==Kind::Plate;
-        if(a.thrown>=0&&(plate||tick-a.thrown<SwitchDrive::delay(false)+SwitchDrive::delay(true)))return;
-        if(a.start>=0){if(!toggleable(index))return;on=false;}
-        a.thrown=tick;
-        delivery+=SwitchDrive::delay(plate);
-    }
-    a.start=on?tick:-1;
-    if(a.kind==Kind::Chest)++opened;
-    if(a.kind==Kind::Plate||a.kind==Kind::Lever||a.kind==Kind::EnemyLock){
-        for(auto& child:list)if(child.parent==index){
-            if(child.kind==Kind::Gate||child.kind==Kind::Horizontal){
-                child.advance(tick-1);child.drive.send(on,delivery);
-            }
-            if(child.kind==Kind::Fire)pillars[size_t(child.targetX)].send(on,delivery);
-            child.start=tick;
+        if(a.kind==Kind::Plate){
+            if(a.plate.phase!=PlateDrive::Idle||a.plate.flag)return;
+            if(a.thrown>=0&&tick-a.thrown<SwitchDrive::delay(true))return;
+            a.plate.flag=true;a.plate.phase=PlateDrive::Pressing;
+            a.plate.phaseTick=a.plate.pressTick=tick;
+            a.thrown=tick;a.start=tick;
+            signalChildren(index,true,tick+PlateDrive::delay,tick);
+            return;
         }
+        if(a.thrown>=0&&tick-a.thrown<SwitchDrive::delay(false)+SwitchDrive::delay(true))return;
+        bool current=a.initial!=(a.start>=0);
+        if(current&&!toggleable(index))return;
+        on=!current;
+        a.thrown=tick;
+        a.start=(on!=a.initial)?tick:-1;
+        delivery+=SwitchDrive::delay(false);
+    }else{
+        a.start=on?tick:-1;
     }
+    if(a.kind==Kind::Chest)++opened;
+    if(a.kind==Kind::Lever||a.kind==Kind::EnemyLock)
+        signalChildren(index,on,delivery,tick);
 }
 void eraseWall(int x,int y,int tick){
     for(auto& a:list)if(a.kind==Kind::Mask&&a.targetX==x&&a.targetY==y&&a.start<0)
@@ -105,17 +200,11 @@ void enemyLocks(const topology19::Terrain& map,int tick,Occupied occupied){
     }
 }
 static std::pair<float,float> bladeEnd(const Object& a,int tick) {
-    if(a.kind==Kind::SwingBlade){
-        const float t=.01745329252f*a.amplitude*std::sin((tick/60.f+a.phase)*a.speed);
-        return {a.x-a.extent*std::sin(t),a.y+a.extent*std::cos(t)};
-    }
-    if(a.kind==Kind::FallingCeiling){
-        float y=a.start<0?0.f:std::clamp((tick-a.start)*3.f,0.f,144.f);
-        return {a.x,a.y+y};
-    }
-    float cycles=tick*std::clamp(a.speed,.05f,4.f)/60.f;
-    float phase=cycles-std::floor(cycles);
-    return {a.x,a.y+std::clamp(1.f-std::abs(phase-.55f)*4,0.f,1.f)*96};
+    if(a.kind==Kind::SwingBlade)return GuillotineDrive::endpoint(a,tick);
+    if(a.kind==Kind::Pendulum)return BladeDrive::endpoint(a,tick);
+    // 8239D2B8 ceiling traps move +280 from 0 to the fall limit and back.
+    (void)tick;
+    return {a.x,a.y+a.ceilPos};
 }
 static int rise(const Object& o,int tick){
     if(o.start<0)return 0;
@@ -127,8 +216,15 @@ static int rise(const Object& o,int tick){
 void gates(Body& b,float oldX,int tick){
     for(size_t i=0;i<list.size();++i){
         auto& a=list[i];
-        if(a.kind==Kind::Plate&&a.start<0&&b.grounded&&std::abs(b.x-a.x)<=16&&(std::abs(b.y-a.y)<=5 || a.y-b.y==16))
-            trigger(int(i),tick);
+        if(a.kind==Kind::Plate&&b.grounded&&std::abs(b.x-a.x)<=16&&(std::abs(b.y-a.y)<=5 || a.y-b.y==16)){
+            a.contactTick=tick;
+            if(a.plate.phase==PlateDrive::Idle&&!a.plate.flag){
+                a.plate.flag=true;a.plate.phase=PlateDrive::Pressing;
+                a.plate.phaseTick=a.plate.pressTick=tick;
+                a.thrown=tick;a.start=tick;
+                signalChildren(int(i),true,tick+PlateDrive::delay,tick);
+            }
+        }
         if(a.kind!=Kind::Gate||a.type==3)continue;
         // A standalone door has no incoming SET signal.
         if(a.parent<0&&a.start<0&&std::abs(b.x-a.x)<72&&std::abs(b.y-a.y-64)<96){
@@ -142,9 +238,10 @@ void gates(Body& b,float oldX,int tick){
     }
 }
 static bool supportsTop(const Object& a,int tick) {
+    if(a.kind==Kind::Crumble)return CrumbleDrive::solid(a.start,tick);
     if(a.start<0)return true;
     int age=tick-a.start;
-    return a.kind==Kind::Turn ? TurnDrive::frame(age,a.targetX)<0 : (age<24||age>=180);
+    return a.kind==Kind::Turn ? TurnDrive::frame(age,a.targetX)<0 : true;
 }
 // Cell rows are permanent one-way treads in this port. Query the same
 // surface for end-of-stage rewards and player collision. Keep the chest
@@ -173,9 +270,22 @@ std::optional<int> ground(const topology19::Terrain& map,int x,int y)const{
     return floor;
 }
 void resolve(const topology19::Terrain& map,Body& b,float oldX,float oldY,int ticks,bool drop,bool advance){
-    if(advance)for(auto& emitter:pillars){
-        if(!emitter.mode)emitter.initialize([&](int x,int y){return map.tile(x,y);});
-        emitter.advance(ticks);
+    if(advance){
+        applyPending(ticks);
+        updatePlates(ticks);
+        updateCrumble(ticks);
+        for(auto& a:list)if(a.kind==Kind::FallingCeiling||a.kind==Kind::CeilingBlade||a.kind==Kind::CeilingSpike){
+            float limit=144.f;
+            if(map.valid()){
+                auto ground=map.floor(int(a.x),int(a.y)+16,map.height()-1,false);
+                if(ground)limit=float(*ground)-(a.y+CeilingDrive::anchor(a));
+            }
+            CeilingDrive::advance(a,std::max(0.f,limit));
+        }
+        for(auto& emitter:pillars){
+            if(!emitter.mode)emitter.initialize([&](int x,int y){return map.tile(x,y);});
+            emitter.advance(ticks);
+        }
     }
     for(auto& a:list){
         if(a.kind==Kind::Crate&&advance){
@@ -203,8 +313,16 @@ void resolve(const topology19::Terrain& map,Body& b,float oldX,float oldY,int ti
             }
         }else if(a.kind==Kind::Turn||a.kind==Kind::Crumble){
             if(!supportsTop(a,ticks))continue;
-            if(land(a.y,a.x-a.extent,a.x+a.extent)&&
-                (a.start<0||ticks-a.start>=(a.kind==Kind::Turn?a.targetX+TurnDrive::animation:180)))a.start=ticks;
+            bool landed=land(a.y,a.x-a.extent,a.x+a.extent);
+            if(a.kind==Kind::Crumble){
+                if(a.start<0&&landed&&b.grounded&&std::abs(b.y-a.y)<.01f&&
+                   std::abs(a.x-b.x)<=a.extent){
+                    if(a.crumbleContactTick!=ticks){a.crumbleContactTick=ticks;a.crumbleContacts=1;}
+                    else ++a.crumbleContacts;
+                }
+            }else if(landed&&(a.start<0||ticks-a.start>=a.targetX+TurnDrive::animation)){
+                a.start=ticks;
+            }
         }else if(a.kind==Kind::Crate){
             if(land(a.y-32,a.x-16,a.x+16))continue;
             if(b.y<=a.y-32||b.y-36>=a.y||std::abs(b.x-a.x)>=22)continue;
