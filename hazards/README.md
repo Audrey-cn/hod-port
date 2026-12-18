@@ -71,3 +71,17 @@ P27 未改动既有火柱、轨道、闸门和翻转地板对照，原命令仍�
 - guillotine：`823A1690` 的 3 个轴对齐命中盒（主半宽10中心 pivot+R(0,len+36)，侧半宽5中心 pivot+R(∓18,len+32)）已反解并接入 `GuillotineDrive::boxes`/`strikes`，`logs/R4/guil_verify.py` 原函数差分 PASS。
 - ceiling*：loader `8239CF58` `+268=SET y+anchor`（Egypt 32/Guillotine 40/Pocky 0）与 `8239DF68/8239ECD8/8239F308` 精确盒已接入 `CeilingDrive::box`/`bladeEnd`；`logs/R4/ceiling_shape.py` 18 真实对象×3偏移差分 PASS；R3 释放状态机 `logs/R4/ceiling_verify.log` PASS；伤害 raw 缺 0x828F7B08 数据页仍为限制。
 - 全程回归/首差/新带：`logs/R4/REPORT.md`；十带新带 `logs/R4/verified/s1..s10.rle` 10/10；第一章困难 `logs/R4/hard_entry.rle`/`hard_clear.rle` 经 `logs/R4/clear_hard.log` 全项 PASS。
+
+## P27 R5（MVP 画面修复，2026-12-18）
+
+- 类型 6 宝箱：对照原 `sub_823A87A0`（类型 0/6 动作 0，其他动作 4）与
+  `0x821D57B8` 色行增量表 `[0,0,1,2,3,4,0]`，`Mechanisms::chestBank` 返回
+  `[0,1,2,3,4,5,0]`；困难/后期类型 6 不再被 clamp 成紫色 bank5，显示木箱 bank0。
+- `paint.inc`：`SwingBlade` 闸刀刀头沿链射线旋转并从顶边锚定，对齐 `823A1690`
+  三盒；`rotated()` 修正 `scale` 的 X 轴与预乘 opacity；`Rotor` 补 `rotatd`
+  动作 3 中心轴 id83。`+ceiling*` 等竖直陷阱绘制保持原锚定。
+- 证据：`logs/R5/REPORT.md`、`logs/R5/out/{chest,guillotine}_before_after.png`
+  （离屏软件合图，非设备抓屏）、`logs/R5/rhythm_report.log`、
+  `logs/R5/rhythm_hard_report.log`、`logs/R5/full_campaign.log`。
+- 仍缺：Rock、`+SearchLight` 扫描状态、searchSwitch/diffusionFloor/piano/viscera
+  等未解析 SET（COVERAGE 表）；未做真机/六人无线（分工禁止）。

@@ -574,6 +574,10 @@ struct Mechanisms {
         }
         return choice;
     }
+    // 823A87A0: types 0 and 6 use action 0 / default palette row 0; types
+    // 1..5 use action 4. The byte table at 0x821D57B8 (stride 2) only adds
+    // 0,1,2,3,4 rows for types 0..5, so type 6 shares the wooden bank 0.
+    static int chestBank(int type){return type==6?0:std::clamp(type,0,5);}
     static float angle(const Object& a,int ticks){
         constexpr float rad=3.14159265f/180;
         if(a.kind==Kind::Pendulum)

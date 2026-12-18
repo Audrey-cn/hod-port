@@ -1,18 +1,21 @@
     // Exactly one atlas change per set of parts. Rotate around each OPD
     // origin, including its pivot offset and the selected facing direction.
-    void rotated(const Play& p,const Sheet& a,int action,int tick,float x,float y,int dir,float radians,float scale=1,float opacity=1){
-        if(radians==0&&scale==1&&opacity==1){actor(p,a,action,tick,x,y,dir);return;}
+    void rotated(const Play& p,const Sheet& a,int action,int tick,float x,float y,int dir,float radians,float scale=1,float opacity=1,bool topAnchored=false){
+        if(radians==0&&scale==1&&opacity==1&&!topAnchored){actor(p,a,action,tick,x,y,dir);return;}
         const auto* f=a.frame(action,tick);
         if(!f)return;
         float cx=x-viewX,cy=y-viewY;
-        float radius=float(std::abs(f->dx)+std::abs(f->dy)+f->w+f->h);
+        float radius=float(std::abs(f->dx)+std::abs(f->dy)+f->w+f->h)*scale;
         if(cx < -radius||cy < -radius||cx>width+radius||cy>height+radius)return;
         if(bound!=a.t.id){flush();bound=a.t.id;}
         float c=std::cos(radians),s=std::sin(radians);
+        float ox=float(f->dx),oy=topAnchored?0.f:float(f->dy);
+        // The atlas carries premultiplied pixels; opacity must scale RGB too.
+        Color bias{opacity,opacity,opacity,opacity};
         auto vertex=[&](int u,int v){
-            float dx=(f->dx+u)*dir,dy=(f->dy+v)*scale;
+            float dx=(ox+u)*scale*dir,dy=(oy+v)*scale;
             return Vertex{(cx+dx*c-dy*s)/width,(cy+dx*s+dy*c)/height,
-                float(f->x+u)/a.t.w,float(f->y+v)/a.t.h,{1,1,1,opacity}};
+                float(f->x+u)/a.t.w,float(f->y+v)/a.t.h,bias};
         };
         auto tl=vertex(0,0),tr=vertex(f->w,0),br=vertex(f->w,f->h),bl=vertex(0,f->h);
         batch.insert(batch.end(),{tl,tr,br,tl,br,bl});
@@ -65,16 +68,20 @@
                 }
                 break;
             }
-            case Kind::Chest:
+            case Kind::Chest:{
                 if(a.type==4){
                     if(!p.defeated())break;
                     y+=32;
                 }
-                // The source has six colored banks. Type 6 previously aliased
-                // the first lever frame, so use the common chest pose.
-                sprite(4*std::clamp(a.type,0,5)+(a.start<0?0:age<69&&!p.cleared?1:3),a.start<0?0:age);
+                // 823A87A0 selects action 0 for types 0 and 6 (default palette
+                // row 0), and the row increment table at 0x821D57B8 maps type
+                // 6 to row 0 like type 0. Types 1..5 add rows above the frame
+                // default row 1. Use the matching wooden bank for hard type 6.
+                int bank=Mechanisms::chestBank(a.type);
+                sprite(4*bank+(a.start<0?0:age<69&&!p.cleared?1:3),a.start<0?0:age);
                 if(a.start>=0&&age<55)sprite(35,age);
                 break;
+            }
             case Kind::Mirror:
                 if(a.type==2)actor(p,deviceSheet,24,t,x,y);else sprite(31,t);
                 sprite(35,t);break;
@@ -93,6 +100,7 @@
                 auto angle=Mechanisms::angle(a,t);
                 for(int i=0;i<(a.type?2:4);i++,angle+=a.type?3.14159265f:1.57079633f)
                     rotated(p,mechanisms,80+(i%3),0,x,y,1,angle);
+                rotated(p,mechanisms,83,0,x,y,1,angle);
                 break;
             }
             case Kind::Fire:{
@@ -154,8 +162,19 @@
                 int key=a.kind==Kind::CeilingSpike?32:a.kind==Kind::FallingCeiling?34:30;
                 float len=std::hypot(yy-y,xx-x);
                 float r=std::atan2(x-xx,yy-y);
-                for(float q=16;q<len-22;q+=16)rotated(p,deviceSheet,key,0,x+(xx-x)*q/len,y+(yy-y)*q/len,1,r);
-                actor(p,deviceSheet,key+1,0,xx,yy);
+                if(a.kind==Kind::SwingBlade){
+                    // 823A1690 places the three hit boxes around the rotated
+                    // crown at pivot+R(0,len+32..36), while the blade texture
+                    // hangs down from its top-center attachment at the chain
+                    // end. Keep the crown rotated on the same ray as the chain
+                    // instead of drawing an upright sprite at the old pivot.
+                    for(float q=16;q<len-2;q+=16)
+                        rotated(p,deviceSheet,key,0,x+(xx-x)*q/len,y+(yy-y)*q/len,1,r);
+                    rotated(p,deviceSheet,key+1,0,xx,yy,1,r,1,1,true);
+                }else{
+                    for(float q=16;q<len-22;q+=16)rotated(p,deviceSheet,key,0,x+(xx-x)*q/len,y+(yy-y)*q/len,1,r);
+                    actor(p,deviceSheet,key+1,0,xx,yy);
+                }
                 break;
             }
             case Kind::Decoration:

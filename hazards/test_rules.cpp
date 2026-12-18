@@ -456,8 +456,14 @@ static void trajectories(){
         assert(checked>=6); // 6 ceilingGuillotine + 3 ceilingPocky per mode
         std::cout<<"ceiling "<<file<<" checked="<<checked<<" PASS\n";
     }
+    // 823A87A0 + row-increment table 0x821D57B8: type 6 uses action 0 and
+    // palette row 0 like wooden type 0 (hard-mode chests).
+    for(int t=0;t<=6;++t){
+        int expect=t==6?0:t;
+        assert(Mechanisms::chestBank(t)==expect);
+    }
     std::cout<<"trajectory guillotine="<<guillotineCount<<" furiko="<<furikoCount
-             <<" crumble OPD frames/drop/reset PASS\n";
+             <<" crumble OPD frames/drop/reset chest-banks PASS\n";
 }
 int main(){
     linkedOff();
