@@ -21,11 +21,11 @@
 | `chandelier` | 6 (3/3) | **估算**：静态支撑与 12 帧画幅；无伤害与坠落逻辑。 |
 | `PushBox` | 12 (6/6) | **估算**：重力 0.235、最大 6、推挤位移为原生近似。 |
 | `+hammer`, `++attackSwitch` | 2 (1/1)+2 | **估算**：杠杆摆动本地 120 帧正弦，不造成首领伤害；开关联动由 P27 pending 承接。 |
-| `+SearchLight` | 4 (2/2) | **未完成**：只保留开关状态起始帧，无扫描/光照/命中实现。 |
-| `searchSwitch`, `+lightningWeather` | 42 (21/21)+2 | **未实现**：SET 解析未创建对象，闪电天气与延迟联动缺失。 |
+| `+SearchLight` | 4 (2/2) | **R6 画面/时序部分完成**：原 loader 823BF7F8 word0==1 初始点亮、footSwitch 6 tick 交付、真实地形向上遮挡 beamLength（stage00_07=144）、原 hd_search00_00 光柱纹理生成圆锥顶点 + 发射器原 OPD（mechanisms id86/88/89）；原 823C1728 6索引扫描/823C01C0 事件537/伤害与 id90 圆环未完整实现。`logs/R6/REPORT.md`。 |
+| `searchSwitch`, `+lightningWeather` | 42 (21/21)+2 | **未实现**：SET 解析未创建对象，闪电天气与延迟联动缺失（searchSwitch 823A4A08/823A4D58 原函数已核对发 521 事件；R6 未改）。 |
 | `menuSwitch` | 70 (35/35) | **未实现**：P26 未解析，菜单/机关状态未接入。 |
 | `setItem` | 20 (10/10) | **未实现**：未解析。 |
-| `Rock` | 10 (5/5) | **未实现**：未解析。 |
+| `Rock` | 10 (5/5) | **R6 部分完成**：823A3680/823A3858 周期(word4*0.1s：5/8 normal，3 或5 hard)、方向 word0、计数 word8；弹体 82508B38/82509048 水平加速/25s/paobj action0(mechanisms id85) 绘制与 opaque 判定[-8,7]×[-25,0]；加速常量页 0x829006d4 缺失按100px/s²上限400；伤害 `rockHits` 待 runtime updateProps 接线。`logs/R6/REPORT.md`。 |
 | `balance` | 4 (2/2) | **未实现**：未解析。 |
 | `diffusionFloor` | 4 (2/2) | **未实现**：未解析。 |
 | `piano`, `viscera` | 2 (1/1)+2 | **未实现**：未解析。 |

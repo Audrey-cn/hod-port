@@ -20,6 +20,36 @@
         auto tl=vertex(0,0),tr=vertex(f->w,0),br=vertex(f->w,f->h),bl=vertex(0,f->h);
         batch.insert(batch.end(),{tl,tr,br,tl,br,bl});
     }
+    // +SearchLight beam/glow use the original search00 textures packed in
+    // the mechanisms atlas (ids 89/90). The cone is clipped by the terrain
+    // ceiling height stored in beamLength; its UV spans the soft-edged beam
+    // strip so the alpha falls off at the cone edges like the original quad.
+    void beamCone(const Play& p,float x,float bottom,float top,float halfWidth,float opacity){
+        (void)p;
+        const auto* f=mechanisms.frame(89,0);
+        if(!f||top>=bottom||halfWidth<=0)return;
+        if(x+halfWidth<viewX||x-halfWidth>viewX+width||top>viewY+height||bottom<viewY)return;
+        if(bound!=mechanisms.t.id){flush();bound=mechanisms.t.id;}
+        Color bias{opacity,opacity,opacity,opacity};
+        auto vertex=[&](float px,float py,float u,float v){
+            return Vertex{(px-viewX)/width,(py-viewY)/height,
+                (float(f->x)+u*float(f->w))/mechanisms.t.w,
+                (float(f->y)+v*float(f->h))/mechanisms.t.h,bias};
+        };
+        auto tl=vertex(x-halfWidth,top,0.f,0.f);
+        auto tr=vertex(x+halfWidth,top,1.f,0.f);
+        auto ap=vertex(x,bottom,0.5f,1.f);
+        batch.insert(batch.end(),{tl,tr,ap});
+    }
+    void beamGlow(const Play& p,float x,float y,float scale,float opacity){
+        (void)p;
+        const auto* f=mechanisms.frame(90,0);
+        if(!f)return;
+        float w=float(f->w)*scale,h=float(f->h)*scale;
+        float left=x-w*.5f-viewX,top=y-h*.5f-viewY;
+        if(left>=width||top>=height||left+w<=0||top+h<=0)return;
+        blit(mechanisms.t,left,top,w,h,float(f->x),float(f->y),float(f->w),float(f->h),Color{1,1,1,opacity});
+    }
     void machinery(const Play& p){
         using stage20::Kind;
         using stage20::Mechanisms;
@@ -181,14 +211,31 @@
                 actor(p,deviceSheet,100+32*a.type+8*a.extent+a.subtype,t,x,y);
                 break;
             case Kind::HitSwitch:actor(p,mechanisms,32,t,x,y);break;
-            case Kind::Projector:actor(p,deviceSheet,39,t,x,y,a.type);break;
+            case Kind::Projector:{
+                // 823BF7F8 + 823C1728 + 823C0870: the fixture sparkles and,
+                // while enabled (start>=0), projects the upward cone to the
+                // first wall/ceiling above the SET floor coordinate.
+                actor(p,mechanisms,86,t,x,y);
+                if(a.start>=0){
+                    float h=std::max(1.f,std::min(1280.f,a.beamLength));
+                    float top=y-h;
+                    rotated(p,mechanisms,88,0,x,y,1,t*.0036f);
+                    beamCone(p,x,y,top,h*.36f,.88f);
+                }
+                break;
+            }
             case Kind::Hammer:
                 rotated(p,deviceSheet,40,0,x,y,1,Mechanisms::hammerAngle(a,t));
                 break;
             case Kind::EnemyLock:
-            case Kind::Floor:break;
+            case Kind::Floor:
+            case Kind::Rock:break;
             }
         }
+        // Rock projectiles spawned by the SET spawners use the original
+        // paobj action 0 flame (mechanisms id 85), one 84-tick cycle.
+        for(const auto& s:p.props.rocks)if(s.active)
+            actor(p,mechanisms,85,s.age,s.x,s.y,s.dir);
         for(const auto& d:p.bag.items())if(!d.taken)actor(p,item,d.id&65535,p.ticks,d.x,d.y);
         for(const auto& a:p.props.list)if(a.kind==Kind::Floor&&p.boss.floorIntact(a.y))
             actor(p,bossSheet,3,0,a.x,a.y);

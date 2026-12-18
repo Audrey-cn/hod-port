@@ -29,6 +29,11 @@ uint64_t digest()const {
             include(uint32_t(p.crumbleContactTick));
             include(uint32_t(p.crumbleContacts));
         }
+        if(p.kind==Kind::Rock){
+            include(std::bit_cast<uint32_t>(p.rockTimer));
+            include(uint32_t(p.rockRemaining)|(unsigned(p.rockDir>0)<<16));
+        }
+        if(p.kind==Kind::Projector)include(std::bit_cast<uint32_t>(p.beamLength));
         if(p.pendingTick>=0)include(uint32_t(p.pendingTick)|(p.pendingOn<<31));
     }
     for(const auto& p:pillars){
@@ -37,6 +42,13 @@ uint64_t digest()const {
         include(std::bit_cast<uint32_t>(p.elapsed));
         include(std::bit_cast<uint32_t>(p.head));include(std::bit_cast<uint32_t>(p.tail));
         for(auto& s:p.plume)include(std::bit_cast<uint32_t>(s.travel)|uint32_t(s.live)<<31);
+    }
+    include(uint32_t(rocks.size()));
+    for(const auto& s:rocks){
+        include(uint32_t(s.age)|(s.dir>0?1u:0u)|(unsigned(s.active)<<2));
+        include(std::bit_cast<uint32_t>(s.x));
+        include(std::bit_cast<uint32_t>(s.y));
+        include(std::bit_cast<uint32_t>(s.vx));
     }
     return v;
 }
@@ -286,6 +298,44 @@ void resolve(const topology19::Terrain& map,Body& b,float oldX,float oldY,int ti
         for(auto& emitter:pillars){
             if(!emitter.mode)emitter.initialize([&](int x,int y){return map.tile(x,y);});
             emitter.advance(ticks);
+        }
+        constexpr float dt=1.f/60;
+        for(auto& a:list)if(a.kind==Kind::Rock){
+            if(!a.rockUnlimited&&a.rockRemaining<=0)continue;
+            a.rockTimer-=dt;
+            if(a.rockTimer<=0.f){
+                a.rockTimer+=a.rockPeriod;
+                if(!a.rockUnlimited){--a.rockRemaining;}
+                RockShot s;
+                s.x=a.x;s.y=a.y;s.dir=a.rockDir;s.vx=0;s.age=0;s.active=true;
+                rocks.push_back(s);
+            }
+        }
+        for(size_t i=0;i<rocks.size();++i){
+            auto& s=rocks[i];
+            if(!s.active)continue;
+            ++s.age;
+            // 82509048 state 2: 0.2s spawn intro (+ state1 ~0.15s) then
+            // horizontal acceleration toward the original 400 px/s cap.
+            if(s.age>=20){
+                float speed=std::min(400.f,std::fabs(s.vx)+100.f*dt);
+                s.vx=float(s.dir)*speed;
+                s.x=std::fma(s.vx,dt,s.x);
+            }
+            const bool out=map.valid()&&(s.x<-64.f||s.y<-64.f||s.x>float(map.width())+64.f||s.y>float(map.height())+64.f);
+            if(out||s.age>=25*60)s.active=false;
+        }
+        if(rocks.size()>256){
+            rocks.erase(std::remove_if(rocks.begin(),rocks.end(),[](const RockShot& s){return !s.active;}),rocks.end());
+        }
+        for(auto& a:list)if(a.kind==Kind::Projector){
+            if(map.valid()){
+                int yy=int(a.y)-1;
+                const int limit=std::max(0,int(a.y)-1280);
+                while(yy>=limit&&!map.wall(int(a.x),yy))--yy;
+                float len=float(int(a.y)-(yy+1));
+                a.beamLength=std::clamp(len,1.f,1280.f);
+            }else a.beamLength=144.f;
         }
     }
     for(auto& a:list){

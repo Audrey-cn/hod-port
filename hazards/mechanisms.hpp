@@ -15,7 +15,7 @@ using topology19::Body;
 enum class Kind {Chest, Lever, Plate, Mirror, Hook, Bell, Gear, Pendulum, Floor, Fire, Rotor, Cog, Gate,
                   Horizontal, EnemyLock, Turn, Crumble, Crate, Painting, Frame, Mask,
                   SwingBlade, CeilingBlade, CeilingSpike, FallingCeiling, Maiden,
-                  Lamp, Hand, Hammer, HitSwitch, Projector, Decoration, Cells};
+                  Lamp, Hand, Hammer, HitSwitch, Projector, Decoration, Cells, Rock};
 // TU2 input 522 is a level, not an instruction to restart an animation.
 // Advance once per simulation frame even when several seats touch a gate.
 struct GateDrive {
@@ -293,6 +293,12 @@ struct Object {
     // 82391D58 state 2 contact-driven bbrock animation (per logic tick).
     float crumbleTime=0;
     int crumbleContactTick=-1, crumbleContacts=0;
+    // 823A3680/823A3858 Rock spawner: word4*0.1 s period, word0 sign,
+    // word8 remaining count (0 = unlimited). +SearchLight uses beamLength
+    // from the 82377178 probe / terrain occlusion scan.
+    float rockTimer=0, rockPeriod=0, beamLength=144;
+    int rockDir=1, rockRemaining=0;
+    bool rockUnlimited=true;
     bool door()const{return kind==Kind::Gate&&!subtype;}
     int origin()const{return int(kind==Kind::Horizontal?x:y);}
     void advance(int tick){drive.advance(tick,door(),speed,origin(),travel,kind==Kind::Horizontal);}
@@ -416,8 +422,14 @@ inline void CeilingDrive::advance(Object& a,float limit){
     }
 }
 struct Mechanisms {
+    struct RockShot {
+        float x=0, y=0, vx=0;
+        int dir=1, age=0;
+        bool active=true;
+    };
     std::vector<Object> list;
     std::vector<Pillar> pillars;
+    std::vector<RockShot> rocks;
     int hook=-1,launch=0,cooldown=0,nearby=-1,opened=0;
     explicit Mechanisms(const stage18::Stage& stage,int width=4320,int height=2432) {
         std::array<int,4> path{};
@@ -514,7 +526,21 @@ struct Mechanisms {
             else if(n=="clockHand")add(Kind::Hand);
             else if(n=="+hammer")add(Kind::Hammer);
             else if(n=="++attackSwitch")add(Kind::HitSwitch);
-            else if(n=="+SearchLight")add(Kind::Projector);
+            else if(n=="+SearchLight"){
+                auto& o=add(Kind::Projector);
+                // 823BF7F8 byte232 = (word0 == 1): one lamp starts lit,
+                // every lamp is still driven by its parent footSwitch.
+                o.start=(word(0)==1?0:-1);
+            }
+            else if(n=="Rock"){
+                auto& o=add(Kind::Rock);
+                o.rockDir=word(0)<0?-1:1;
+                o.rockPeriod=float(word(4))*0.1f; // 823A3680 lwa * 0.1
+                if(!(o.rockPeriod>0.f))o.rockPeriod=5.f;
+                o.rockRemaining=word(8);
+                o.rockUnlimited=word(8)==0;
+                o.rockTimer=o.rockPeriod;
+            }
             else if(n=="cellController"){
                 if(bytes.size()!=12 || unsigned(word(0))>=6||word(4)<=0||word(4)>64||word(8)<=0||word(8)>64)
                     throw std::invalid_argument("invalid cellController dimensions");
@@ -621,6 +647,18 @@ struct Mechanisms {
         float half=a.type==4?25.f:12.f;
         return x+6>ex-half&&x-6<ex+half&&
                y-top+height>ey-half&&y-top<ey+half;
+    }
+    // Rock projectile collision uses the union of paobj action 0 opaque
+    // sprite bounds relative to its bottom-center SET origin (frames 0..11:
+    // x -8..+7, y -25..0, atlas id 85). A shot is only armed after the 0.2s
+    // spawn intro and expires after the 82508F00 +356 <= 25s limit.
+    bool rockHits(float x,float y,int top=36,int height=36)const{
+        for(const auto& s:rocks){
+            if(!s.active||s.age<12)continue;
+            if(x+6>s.x-8.f&&x-6<s.x+7.f&&
+               y-top+height>s.y-25.f&&y-top<s.y)return true;
+        }
+        return false;
     }
     #include "devices.inc"
     int findHook(const Body& b) const{

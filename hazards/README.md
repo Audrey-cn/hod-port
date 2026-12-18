@@ -72,6 +72,22 @@ P27 未改动既有火柱、轨道、闸门和翻转地板对照，原命令仍�
 - ceiling*：loader `8239CF58` `+268=SET y+anchor`（Egypt 32/Guillotine 40/Pocky 0）与 `8239DF68/8239ECD8/8239F308` 精确盒已接入 `CeilingDrive::box`/`bladeEnd`；`logs/R4/ceiling_shape.py` 18 真实对象×3偏移差分 PASS；R3 释放状态机 `logs/R4/ceiling_verify.log` PASS；伤害 raw 缺 0x828F7B08 数据页仍为限制。
 - 全程回归/首差/新带：`logs/R4/REPORT.md`；十带新带 `logs/R4/verified/s1..s10.rle` 10/10；第一章困难 `logs/R4/hard_entry.rle`/`hard_clear.rle` 经 `logs/R4/clear_hard.log` 全项 PASS。
 
+## P27 R6（原版 Rock / +SearchLight 画面、时序、遮挡与软锁）
+
+- Rock：`Kind::Rock` 解析 SET word0 方向/word4*0.1s 周期/word8 计数；`resolve`
+  每逻辑 tick 生成 `RockShot`，0.2s 出生延迟后水平加速（上限400 px/s，原加速
+  常量页 0x829006d4 缺失按100px/s²）并 25s/越界回收；`paint.inc` 用 mechanisms
+  id85（原 `paobj/p_paobj0.opd` action0）绘制；`rockHits` 判定按原 opaque 边框
+  [-8,7]×[-25,0]。`hazards/test_rules.cpp` 覆盖普通/困难周期与命中，`test_paint.cpp`
+  覆盖绘制调用。伤害接线需 runtime `updateProps` 调 `rockHits`（见 INTEGRATION R6）。
+- +SearchLight：`start` 按 word0==1 初始点亮；`resolve` 用真实地形向上扫描首个
+  wall/solid 得 `beamLength` 作遮挡；`paint.inc` 画 id86 火花、激活时 id88 旋转花
+  与 id89 原 `hd_search00_00.dds` 光柱三角顶点（半宽/高 0.36，bias .88）。
+- 原素材由 `hazards/export_props.py` 加入 mechanisms id85..90；`private/assets`
+  未在本轮改写，合并打包前需重跑 exporter/import（见 INTEGRATION R6）。
+- 证据：`logs/R6/REPORT.md`、`logs/R6/visual.log`、`logs/R6/out/`、
+  `logs/R6/softlock.log`（180 次合法输入 0 失败）、`logs/R6/soft_inputs/`。
+
 ## P27 R5（MVP 画面修复，2026-12-18）
 
 - 类型 6 宝箱：对照原 `sub_823A87A0`（类型 0/6 动作 0，其他动作 4）与

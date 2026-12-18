@@ -47,6 +47,15 @@ def export(data,out):
     take('fire00/p_hd_fire00.opd',72)
     take('rotatd/p_rotatd.opd',80)
     take('gear0/p_lgear0.opd',84)
+    # R6: Rock projectile (paobj action 0 flame) and +SearchLight fixture /
+    # beam textures from the original game-data trees, ids 85..90.
+    wisp=Prop(d/'paobj/p_paobj0.opd')
+    sprites[85]=[(t,wisp.render(k)) for k,t in wisp.sequences[0] if t]
+    search=Prop(d/'search00/p_hd_search00.opd')
+    for i in range(3):
+        sprites[86+i]=[(t,search.render(k)) for k,t in search.sequences[i] if t]
+    sprites[89]=[(1,(0,0,surface(d/'search00/hd_search00_00.dds',(96,1280),'DXT3')))]
+    sprites[90]=[(1,(0,0,surface(d/'search00/hd_search00_01.dds',(128,128),'ARGB')))]
     write(out,'mechanisms',sprites)
 if __name__=='__main__':
     os.umask(0o077)

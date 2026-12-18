@@ -465,10 +465,124 @@ static void trajectories(){
     std::cout<<"trajectory guillotine="<<guillotineCount<<" furiko="<<furikoCount
              <<" crumble OPD frames/drop/reset chest-banks PASS\n";
 }
+
+// R6: original Rock spawner/projectile and +SearchLight linkage/occlusion.
+static void rockAndSearchLight(){
+    {
+        auto st=stage18::Stage::decode(read("stage00_04_set.dat"));
+        Terrain map(read("stage00_04_hit.hit2"));
+        Mechanisms props(st);
+        int spawners=0;
+        for(auto& o:props.list)if(o.kind==Kind::Rock){
+            ++spawners;
+            assert(o.rockDir==-1||o.rockDir==1);
+            assert(o.rockUnlimited);
+            assert(std::abs(o.rockPeriod-(o.x==3224?8.f:5.f))<1e-4f);
+        }
+        assert(spawners==5);
+        Body far{-500,0,0,0,true};
+        for(int t=1;t<=300;++t)props.resolve(map,far,far.x,far.y,t,false,true);
+        assert(props.rocks.size()==4); // the 8s spawner has not fired yet
+        int minDir=0,maxDir=0;float minY=1e9f,maxY=-1e9f;
+        for(auto& s:props.rocks){
+            assert(s.active&&s.dir==-1||s.dir==1);
+            assert(s.age==1||s.age<=2);
+            if(s.active){
+                assert(s.x>-64&&s.y>= -32);
+                minDir+=s.dir; // mixed directions in stage04
+                minY=std::min(minY,s.y);maxY=std::max(maxY,s.y);
+                // 82509048 intro: no motion during the 0.2s spawn window.
+                assert(std::abs(s.vx)<1e-6f);
+            }
+        }
+        (void)minDir;(void)maxDir;(void)minY;(void)maxY;
+        for(int t=301;t<=340;++t)props.resolve(map,far,far.x,far.y,t,false,true);
+        bool moved=false;
+        for(auto& s:props.rocks){
+            assert(s.age>=41);
+            if(std::abs(s.vx)>1.f){
+                moved=true;
+                assert((s.vx<0)==(s.dir<0));
+                // hit box follows the original paobj opaque sprite bounds [-8,7]x[-25,0].
+                assert(props.rockHits(s.x,s.y,36,36));
+                assert(!props.rockHits(s.x+80,s.y,36,36));
+                assert(!props.rockHits(s.x,s.y+80,36,36));
+            }
+        }
+        assert(moved);
+        // 300 tick period on an unlimited spawner repeats at tick 600.
+        for(int t=341;t<=600;++t)props.resolve(map,far,far.x,far.y,t,false,true);
+        assert(props.rocks.size()>=8);
+        std::cout<<"rock stage00_04 normal spawners=5 period5/8 hitbox=sprite[-8,7]x[-25,0] PASS\n";
+    }
+    {
+        auto st=stage18::Stage::decode(read("stage00_04_set_hard.dat"));
+        Terrain map(read("stage00_04_hit.hit2"));
+        Mechanisms props(st);
+        for(auto& o:props.list)if(o.kind==Kind::Rock){
+            assert(std::abs(o.rockPeriod-(o.x==3224?5.f:3.f))<1e-4f);
+        }
+        Body far{-500,0,0,0,true};
+        for(int t=1;t<=185;++t)props.resolve(map,far,far.x,far.y,t,false,true);
+        assert(props.rocks.size()==4);
+        for(int t=186;t<=305;++t)props.resolve(map,far,far.x,far.y,t,false,true);
+        assert(props.rocks.size()==5);
+        std::cout<<"rock stage00_04 hard period3(x4)/5 spawn=4+5 PASS\n";
+    }
+    {
+        auto st=stage18::Stage::decode(read("stage00_07_set.dat"));
+        Terrain map(read("stage00_07_hit.hit2"));
+        Mechanisms props(st);
+        int lit=-1,off=-1;
+        for(int i=0;i<int(props.list.size());++i){
+            auto& o=props.list[i];
+            if(o.kind!=Kind::Projector)continue;
+            if(int(o.x)==2624)lit=i;
+            if(int(o.x)==1344)off=i;
+        }
+        assert(lit>=0&&off>=0);
+        assert(props.list[lit].start==0);   // word0=1 -> initial flag byte232=1
+        assert(props.list[off].start<0);    // word0=-1 -> initially dark
+        Body far{-500,0,0,0,true};
+        props.resolve(map,far,far.x,far.y,1,false,true);
+        // +SearchLight beam ends at the first solid ceiling above the fixture
+        // (82377178 probe): stage07 room36 top solid ends at y=1807 -> 144px.
+        for(int i:{lit,off}){
+            auto& o=props.list[i];
+            assert(o.beamLength>1.f&&o.beamLength<=1280.f);
+            int yy=int(o.y)-1;while(yy>=0&&!map.wall(int(o.x),yy))--yy;
+            float expect=std::clamp(float(int(o.y)-(yy+1)),1.f,1280.f);
+            assert(std::abs(o.beamLength-expect)<1e-3f);
+        }
+        assert(std::abs(props.list[off].beamLength-144.f)<1e-3f);
+        // footSwitch press -> +SearchLight active on the 6-tick plate delivery
+        //; release turns it off on the 6-tick release delivery.
+        Body on{1296,1952,0,0,true};
+        int parent=props.list[off].parent;assert(parent>=0);
+        assert(props.list[parent].kind==Kind::Plate);
+        int activeTick=-1;
+        for(int t=1;t<=20;++t){
+            props.resolve(map,on,on.x,on.y,t,false,true);
+            if(props.list[off].start>=0){activeTick=t;break;}
+        }
+        assert(activeTick==1+PlateDrive::delay);
+        assert(props.list[off].pendingTick<0);
+        Body away{800,1952,0,0,true};
+        int offTick=-1;
+        for(int t=21;t<=60;++t){
+            props.resolve(map,away,away.x,away.y,t,false,true);
+            if(props.list[off].start<0){offTick=t;break;}
+        }
+        assert(offTick>activeTick);
+        std::cout<<"searchlight stage00_07 initial=dark/lit beam=144 toggle="<<activeTick<<".."<<offTick<<" PASS\n";
+    }
+}
+
 int main(){
     linkedOff();
     leverChildren();
     plates();
     trajectories();
+    rockAndSearchLight();
     std::puts("PASS P27 device rules: linked rails, valve children, momentary plates, shared ticks, trajectories");
 }
