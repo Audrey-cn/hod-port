@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <bit>
 #include "rng.hpp"
 
 namespace raid23 {
@@ -241,6 +242,153 @@ struct PuppetSelection {
             o.action=7;o.flag62869=false;o.pending=-1;o.count=in.count+1;
         }
         return o;
+    }
+};
+
+// Last (stage 2) selection model recovered from TU2 sub_822A67D0
+// (base chase/threshold logic, persistent object flags +63325/6326/6327/
+// +63330/63331/62730, counters +63348/63352/63356 and the 35/50-roll
+// branches). Coordinates: bx/by is the boss position, px/py the stored aim
+// point +62484/+62488, tx/ty the stored target point +62476/+62468. The
+// original gate helpers sub_8243F6D0/82441B00/82441F48 set state=1 and require
+// flag +63329; with the single-player values used by the host differential
+// this matches the PPC body bit for bit.
+struct LastSelection {
+    struct State {
+        bool f25=true,f26=false,f27=false,f30=false,f31=true,f730=false;
+        int c48=0,c52=0,c56=0;
+    };
+    struct Inputs {
+        float bx=0,by=0,px=0,py=0,tx=0,ty=0;
+        int state=1;
+        bool gate=true,enabled=true;
+    };
+    static constexpr float scale=std::bit_cast<float>(std::uint32_t(0x3b46980c));
+    static bool inBox(float bx,float by,float px,float py,double x1,double y1,double x2,double y2){
+        double ax=bx,ay=by,bx2=px,by2=py;
+        return bx2>=ax+x1&&bx2<=ax+x2&&by2>=ay+y1&&by2<=ay+y2;
+    }
+    template<class R>
+    static int step(State& st,const Inputs& in,R& rng){
+        int state=in.state;
+        if(in.gate){
+            state=1;
+            if(!in.enabled)return -1;
+        }
+        const float bx=in.bx,by=in.by,px=in.px,py=in.py,tx=in.tx,ty=in.ty;
+        float diff=px-bx;
+        if(diff<0.f)diff=-diff;
+        int b=int(diff*scale);
+        if(b>4)b=4;
+        if(b<1)b=1;
+        int cat=0;
+        if(ty<700.f||tx>3000.f)cat=2;
+        else if(ty<1050.f||tx>2650.f)cat=1;
+        else if(ty<1400.f||tx>2350.f)cat=3;
+        if(inBox(bx,by,px,py,-550,-1250,350,-900)&&(st.f26||st.f27)&&state!=11)cat=4;
+        int nxt=-1;
+        if(cat==4){
+            st.f26=st.f27=false;st.c48+=1;nxt=11;
+        }else if(cat==2){
+            nxt=2*b+(bx<=1875.f?1:0);
+        }else if(cat==3){
+            if(bx<1875.f){
+                if(px<bx)nxt=10;
+                else if(px<2350.f){
+                    int r=rng.intRange(0,2);
+                    nxt=(r==0)?2*b+3:2*b+1;
+                }else nxt=2*b+1;
+            }else if(bx==1875.f){
+                nxt=10;
+            }else{
+                if(px>bx)nxt=10;
+                else if(px==bx){
+                    if(bx<2350.f){
+                        int r=rng.intRange(0,2);
+                        nxt=(r==0)?2*b+3:2*b+1;
+                    }else nxt=2*b+1;
+                }else{
+                    if(px<=1400.f)nxt=2*b;
+                    else{
+                        int r=rng.intRange(0,2);
+                        nxt=(r==0)?2*b+2:2*b;
+                    }
+                }
+            }
+        }else if(cat==1){
+            if(bx>1875.f){
+                if(px<bx)nxt=2*b;
+                else if(px==bx)nxt=2*b+1;
+                else{
+                    int r=rng.intRange(0,10000)%100;
+                    nxt=(r<=50)?0:10;
+                }
+            }else if(bx==1875.f){
+                rng.intRange(0,10000);nxt=10;
+            }else{
+                if(px>=bx)nxt=2*b+1;
+                else if(bx<=1170.f){
+                    rng.intRange(0,10000);
+                    int d2=rng.intRange(0,2);
+                    st.f25=false;
+                    bool hit=inBox(bx,by,px,py,-500,0,0,400);
+                    bool f31hit=inBox(bx,by,px,py,-300,-300,0,0);
+                    int base=hit?17:3;
+                    if(st.f730){
+                        int r=rng.intRange(0,5);
+                        if(r==0){
+                            int r2=rng.intRange(0,2);
+                            nxt=(r2==0)?3:5;st.c56=0;
+                        }else if(bx>700.f&&f31hit&&st.f31){
+                            int r3=rng.intRange(0,100);
+                            if(r3<=50){nxt=14;st.c52+=1;}
+                            else{nxt=15;st.c52+=1;st.c56+=1;}
+                        }else{nxt=base;st.c56=0;}
+                    }else if(st.f30&&d2==0){
+                        int r=rng.intRange(0,2);
+                        nxt=(r==0)?5:7;st.c56=0;
+                    }else if(bx>700.f&&f31hit&&st.f31){
+                        int r3=rng.intRange(0,100);
+                        if(r3<=50){nxt=14;st.c52+=1;}
+                        else{nxt=15;st.c52+=1;st.c56+=1;}
+                    }else{nxt=base;st.c56=0;}
+                }else{
+                    rng.intRange(0,10000);nxt=10;
+                }
+            }
+        }else{
+            bool r1=inBox(bx,by,px,py,-300,-300,50,0);
+            bool r2=inBox(bx,by,px,py,-400,100,300,400);
+            bool r3=inBox(bx,by,px,py,-500,0,0,400);
+            if(r1||r2||r3){
+                int a=rng.intRange(0,100);
+                if(a<=30)nxt=2*b+(px>=bx?1:0);
+                else if(r1&&bx>700.f){
+                    int bb=rng.intRange(0,100);
+                    int threshold=st.c56*20;
+                    if(bb>threshold){st.c56+=1;nxt=15;}
+                    else{st.c56=std::max(0,st.c56-1);nxt=14;}
+                }else if(r3){
+                    nxt=17;st.c56=0;
+                }else{
+                    nxt=16;st.c56=0;
+                }
+            }else{
+                if(px<bx){
+                    if(px<=1875.f)nxt=2*b;
+                    else{
+                        int r=rng.intRange(0,2);
+                        nxt=(r==0)?2*b+2:2*b;
+                    }
+                }else{
+                    if(px<1875.f){
+                        int r=rng.intRange(0,2);
+                        nxt=(r==0)?2*b+3:2*b+1;
+                    }else nxt=2*b+1;
+                }
+            }
+        }
+        return nxt;
     }
 };
 }

@@ -61,6 +61,12 @@ struct ExpectedRng {
         float r=std::fma(u,b-a,a);
         return r>b?b:r;
     }
+    int intRange(int lo,int hi){
+        std::uint32_t draw=next();
+        std::uint32_t v=((draw<<16)|(draw>>16))&0x7fffffffu;
+        if(hi<=lo)return lo;
+        return lo+int(v%std::uint32_t(hi-lo));
+    }
 };
 int handler_id(std::uint32_t queued){
     if(queued==AsyuSelection::handler0)return 0;
@@ -234,15 +240,65 @@ void checkPuppet(const Terrain& map){
     CHECK(e.fired>before);
 }
 }
+// Same-input production differential for the last selector (sub_822A67D0
+// model in LastSelection). The old Selector::Alternate path picked action id
+// 1 (mode1) first; the original decision chooses an original state id 2..17
+// from the persisted flags/counters and RNG stream, and the Encounter runs
+// the matching ActionDesc.
+void checkLast(const Terrain& map){
+    Encounter e(2,map,false);
+    auto points=standing(map,e.room);
+    CHECK(!points.empty());
+    bool have=false; Point p{};
+    for(auto q:points){
+        if(!e.inRoom(map,q.x,q.y))continue;
+        if(!have || std::abs(q.x-e.x)+std::abs(q.y-e.y)>
+                     std::abs(p.x-e.x)+std::abs(p.y-e.y)){p=q;have=true;}
+    }
+    CHECK(have);
+    ExpectedRng rng{std::uint64_t(2)};
+    LastSelection::State st;
+    int model=0;
+    int draws=0;
+    while(model<=0 && draws<1000){
+        LastSelection::Inputs in;
+        in.bx=e.x;in.by=e.y;in.px=float(p.x);in.py=float(p.y);
+        in.tx=float(p.x);in.ty=float(p.y);
+        in.state=0;in.gate=true;in.enabled=true;
+        model=LastSelection::step(st,in,rng);
+        ++draws;
+        CHECK(draws<1000);
+    }
+    e.tick(map,p.x,p.y);
+    CHECK(e.engaged());
+    int guard=0;
+    while(e.state!=State::Casting && guard++<2000){
+        CHECK(e.engaged());
+        e.tick(map,p.x,p.y);
+    }
+    CHECK(e.state==State::Casting && guard<2000);
+    CHECK(e.turn==model && e.turn>=2);
+    const ActionDesc* desc=lastDescForState(model);
+    CHECK(desc && desc->handler==e.handler && desc->anim==e.anim &&
+          desc->trigger==e.castTrigger && desc->shot==e.castShot &&
+          desc->burst==e.castBurst && actionTotalTicks(*desc)==e.castTicks);
+    CHECK(e.deadline-e.time==actionTotalTicks(*desc));
+    // The R2 rotation would have picked action id 1 (mode1) here.
+    CHECK(e.turn!=1);
+    std::cout<<"PASS last decision state="<<e.turn<<" anim="<<e.anim
+             <<" ticks="<<e.castTicks<<" draws="<<draws
+             <<" (old alternation action=1)\n";
+}
 int main(int argc,char**argv){
     if(argc!=2)return 2;
     try{
-        int stages[2]={1,6};
+        int stages[3]={1,2,6};
         for(int stage:stages){
             std::string prefix=std::string(argv[1])+"/"+worlds[stage].key;
             Terrain map(load(prefix+"_hit.hit2"));
             CHECK(map.valid() && map.width()==worlds[stage].w && map.height()==worlds[stage].h);
             if(stage==1)checkPuppet(map);
+            else if(stage==2)checkLast(map);
             else {checkAsyu(map);checkAsyuChains(map);}
         }
         // sub_822B5D48 constants: 20..110 accepted, initial best 120, slot index.

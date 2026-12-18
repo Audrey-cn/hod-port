@@ -1,0 +1,216 @@
+#include "probe.hpp"
+#include "select.hpp"
+#include <simde/x86/sse2.h>
+#include <vector>
+#include <cstring>
+#include <bit>
+#define REX_LOAD_VECTOR(a) load_vec(a)
+#define REX_STORE_VECTOR(a,v) store_vec(a,v)
+namespace {
+constexpr uint32_t obj=0x100;
+inline simde__m128i load_vec(uint32_t a){
+    alignas(16) uint8_t t[16]; for(int i=0;i<16;++i)t[i]=load<uint8_t>(a+i);
+    return simde_mm_load_si128((simde__m128i*)t);
+}
+inline void store_vec(uint32_t a,simde__m128i v){
+    alignas(16) uint8_t t[16]; simde_mm_store_si128((simde__m128i*)t,v);
+    for(int i=0;i<16;++i)put<uint8_t>(a+i,t[i]);
+}
+const uint8_t VectorMaskL[16]={0x0F,0x0E,0x0D,0x0C,0x0B,0x0A,0x09,0x08,0x07,0x06,0x05,0x04,0x03,0x02,0x01,0x00};
+void __savegprlr_18(PPCContext&,uint8_t*){}
+void __restgprlr_18(PPCContext&,uint8_t*){}
+void __savegprlr_30(PPCContext&,uint8_t*){}
+void __restgprlr_30(PPCContext&,uint8_t*){}
+void ppc_trap(PPCContext&,uint8_t*,int){ std::abort(); }
+int g_rng[64]; int g_rng_n=0,g_rng_i=0;
+std::vector<int> g_bounds;
+int rec_n=0; int rec_state=-1;
+void sub_825C08C8(PPCContext& c,uint8_t*){
+    g_bounds.push_back(c.r4.s32);
+    int v=g_rng_i<g_rng_n?g_rng[g_rng_i++]:0;
+    c.r3.s64=v;
+}
+void sub_8229E548(PPCContext& c,uint8_t*){
+    ++rec_n; rec_state=c.r4.s32;
+    put<uint32_t>(c.r3.u32+62372,c.r4.u32);
+}
+void sub_8243F6D0(PPCContext& c,uint8_t*){ c.r3.u64=1; }
+void sub_82441B00(PPCContext& c,uint8_t*){ c.r3.u64=1; }
+void sub_82441F48(PPCContext& c,uint8_t*){ c.r3.u64=1; }
+void sub_823C3150(PPCContext& c,uint8_t*){ c.r3.u64=0; }
+struct QueueRng {
+    const int* vals; int n,i=0;
+    std::vector<int> bounds;
+    QueueRng(const int* v,int count):vals(v),n(count){}
+    int intRange(int lo,int hi){
+        bounds.push_back(hi);
+        return i<n?vals[i++]:0;
+    }
+};
+}
+#undef REX_CALL_INDIRECT_FUNC
+#define REX_CALL_INDIRECT_FUNC(v) std::abort()
+#undef REX_FUNC_PROLOGUE
+#define REX_FUNC_PROLOGUE()
+void sub_8224EEB8(PPCContext&,uint8_t*);
+/* GEO_FUNC */
+/* LAST_FUNC */
+#include "probe_setup.hpp"
+static void loadImage(){
+    FILE* f=fopen(TU2_IMAGE,"rb"); assert(f);
+    auto range=[&](uint32_t lo,uint32_t hi){
+        fseek(f,long(lo-0x82000000),SEEK_SET);
+        std::vector<uint8_t> b(hi-lo); assert(fread(b.data(),1,b.size(),f)==b.size());
+        for(size_t i=0;i<b.size();++i) constants.emplace(lo+i,b[i]);
+    };
+    range(0x82100000,0x82108000);
+    range(0x821C0000,0x82200000);
+    fclose(f);
+    for(int i=0;i<4;++i){constants.emplace(0x8292d918+i,0);constants.emplace(0x8291d918+i,0);}
+}
+struct Case {
+    float bx,by,px,py,tx,ty;
+    int st;
+    bool f25,f26,f27,f30,f31,f730;
+    int c48,c52,c56;
+    int rng[12];
+};
+static int compareCase(const Case& t){
+    setup(); std::fill(mem.begin(),mem.end(),0);
+    put<uint32_t>(obj,0x82000000);
+    set(obj+88,t.bx); set(obj+92,t.by);
+    set(obj+62484,t.px); set(obj+62488,t.py);
+    set(obj+62476,t.tx); set(obj+62468,t.ty);
+    put<uint32_t>(obj+62372,uint32_t(t.st));
+    put<uint32_t>(obj+63344,0);
+    put<uint8_t>(obj+63328,1);
+    put<uint8_t>(obj+63329,1);
+    put<uint8_t>(obj+63325,t.f25);
+    put<uint8_t>(obj+63326,t.f26);
+    put<uint8_t>(obj+63327,t.f27);
+    put<uint8_t>(obj+63330,t.f30);
+    put<uint8_t>(obj+63331,t.f31);
+    put<uint8_t>(obj+62730,t.f730);
+    put<uint32_t>(obj+63348,t.c48);
+    put<uint32_t>(obj+63352,t.c52);
+    put<uint32_t>(obj+63356,t.c56);
+    put<uint32_t>(obj+62696,0);
+    g_rng_n=12; g_rng_i=0; for(int i=0;i<12;++i)g_rng[i]=t.rng[i];
+    g_bounds.clear(); rec_n=0; rec_state=-1;
+    PPCContext ctx{};ctx.r1.u64=0xfe00;ctx.r3.u64=obj;
+    sub_822A67D0(ctx,nullptr);
+    int o_next=rec_state;
+    int o_f25=load<uint8_t>(obj+63325),o_f26=load<uint8_t>(obj+63326),o_f27=load<uint8_t>(obj+63327);
+    int o_f30=load<uint8_t>(obj+63330),o_f31=load<uint8_t>(obj+63331),o_f730=load<uint8_t>(obj+62730);
+    int o_c48=load<uint32_t>(obj+63348),o_c52=load<uint32_t>(obj+63352),o_c56=load<uint32_t>(obj+63356);
+    raid23::LastSelection::State s;
+    s.f25=t.f25;s.f26=t.f26;s.f27=t.f27;s.f30=t.f30;s.f31=t.f31;s.f730=t.f730;
+    s.c48=t.c48;s.c52=t.c52;s.c56=t.c56;
+    raid23::LastSelection::Inputs in;
+    in.bx=t.bx;in.by=t.by;in.px=t.px;in.py=t.py;in.tx=t.tx;in.ty=t.ty;
+    in.state=t.st;in.gate=true;in.enabled=true;
+    QueueRng qr(t.rng,12);
+    int m_next=raid23::LastSelection::step(s,in,qr);
+    if(m_next!=o_next||qr.bounds!=g_bounds||int(s.f25)!=o_f25||int(s.f26)!=o_f26||
+       int(s.f27)!=o_f27||int(s.f30)!=o_f30||int(s.f31)!=o_f31||int(s.f730)!=o_f730||
+       s.c48!=o_c48||s.c52!=o_c52||s.c56!=o_c56){
+        fprintf(stderr,"last mismatch bx=%g by=%g px=%g py=%g tx=%g ty=%g st=%d flags=%d%d%d%d%d%d cnt=%d,%d,%d rng0=%d\n",
+            t.bx,t.by,t.px,t.py,t.tx,t.ty,t.st,t.f25,t.f26,t.f27,t.f30,t.f31,t.f730,t.c48,t.c52,t.c56,t.rng[0]);
+        fprintf(stderr," orig next=%d flags=%d%d%d%d%d%d cnt=%d,%d,%d bounds=",o_next,o_f25,o_f26,o_f27,o_f30,o_f31,o_f730,o_c48,o_c52,o_c56);
+        for(int v:g_bounds)fprintf(stderr,"%d,",v);fprintf(stderr,"\n");
+        fprintf(stderr," model next=%d flags=%d%d%d%d%d%d cnt=%d,%d,%d bounds=",m_next,int(s.f25),int(s.f26),int(s.f27),int(s.f30),int(s.f31),int(s.f730),s.c48,s.c52,s.c56);
+        for(int v:qr.bounds)fprintf(stderr,"%d,",v);fprintf(stderr,"\n");
+        return 1;
+    }
+    return 0;
+}
+int main(){
+    loadImage();
+    std::uint64_t seed=0x9e3779b97f4a7c15ULL;
+    auto nxt=[&]()->std::uint64_t{
+        seed+=0x9e3779b97f4a7c15ULL;
+        std::uint64_t z=seed;
+        z=(z^(z>>30))*0xbf58476d1ce4e5b9ULL;
+        z=(z^(z>>27))*0x94d049bb133111ebULL;
+        return z^(z>>31);
+    };
+    auto rng=[&](int mod)->std::uint64_t{ return nxt()%std::uint64_t(mod); };
+    auto pick=[&](std::initializer_list<int> xs)->int{
+        std::vector<int> v(xs); return v[rng(int(v.size()))];
+    };
+    auto unif=[&](float a,float b){ return a+float(double(rng(100000))/100000.0)*(b-a); };
+    const float bxs[]={0,100,300,600,700,701,900,1000,1169,1170,1171,1300,1400,1500,1800,1860,1874,1875,1876,2000,2349,2350,2400,2650,3000,3200};
+    const float bys[]={100,500,700,1000,1400,1880,2200};
+    const float txs[]={0,1000,2349,2350,2351,2649,2650,2651,2999,3000,3001,5000};
+    const float tys[]={0,500,699,700,1049,1050,1399,1400,1499,1500,2000,2500};
+    const int rvals[]={0,1,2,3,29,30,31,49,50,51,59,60,61,79,80,81,99,100,101,500,1000,9999};
+    int cases=0;
+    for(int iter=0;iter<12000;++iter){
+        Case t{};
+        t.bx=bxs[rng(int(std::size(bxs)))]+unif(-15,15);
+        t.by=bys[rng(int(std::size(bys)))]+unif(-10,10);
+        switch(rng(5)){
+        case 0: t.px=t.bx+unif(-3000,3000); t.py=t.by+unif(-2000,1200); break;
+        case 1: t.px=t.bx+unif(-650,450); t.py=t.by+unif(-1350,550); break;
+        case 2: {
+            const float ox[]={-550,-500,-400,-300,0,50,100,300,350,400};
+            const float oy[]={-1250,-900,-300,0,100,400};
+            t.px=t.bx+ox[rng(10)]+unif(0.1f,2.f)*(int(rng(2))?1.f:-1.f);
+            t.py=t.by+oy[rng(6)]+unif(0.1f,2.f)*(int(rng(2))?1.f:-1.f);
+            break;
+        }
+        case 3: t.px=unif(-500,3500); t.py=unif(-500,2500); break;
+        default: t.px=t.bx+unif(-800,800); t.py=t.by+unif(-1300,600); break;
+        }
+        t.tx=txs[rng(int(std::size(txs)))];
+        t.ty=tys[rng(int(std::size(tys)))];
+        const int sts[]={0,1,2,11,14,15,17};
+        t.st=sts[rng(int(std::size(sts)))];
+        t.f25=rng(2);t.f26=rng(2);t.f27=rng(2);
+        t.f30=rng(2);t.f31=rng(2);t.f730=rng(2);
+        t.c48=pick({0,1,3}); t.c52=pick({0,1,3}); t.c56=pick({0,1,2,3,4,5,6});
+        for(int i=0;i<12;++i)t.rng[i]=rvals[rng(int(std::size(rvals)))];
+        if(compareCase(t))return 1;
+        ++cases;
+    }
+    // Deterministic threshold-boundary sweep (comparisons with floats).
+    for(float bx : {700.f,701.f,1170.f,1171.f,1400.f,1874.f,1875.f,1876.f,2349.f,2350.f,2650.f})
+    for(int dx : {-600,-500,-400,-350,-301,-300,-1,0,1,50,51,100,300,350,351})
+    for(int dy : {-1300,-1251,-1250,-900,-899,-301,-300,-1,0,1,100,399,400,401})
+    for(int flags=0;flags<8;++flags){
+        std::fill(mem.begin(),mem.end(),0);
+        setup(); std::fill(mem.begin(),mem.end(),0);
+        put<uint32_t>(obj,0x82000000);
+        set(obj+88,bx); set(obj+92,1880.f);
+        set(obj+62484,bx+dx); set(obj+62488,1880.f+dy);
+        set(obj+62476,1000.f); set(obj+62468,1500.f);
+        put<uint32_t>(obj+62372,0); put<uint32_t>(obj+63344,0);
+        put<uint8_t>(obj+63328,1); put<uint8_t>(obj+63329,1);
+        put<uint8_t>(obj+63325,0); put<uint8_t>(obj+63326,(flags&1)!=0);
+        put<uint8_t>(obj+63327,(flags&2)!=0); put<uint8_t>(obj+63330,(flags&4)!=0);
+        put<uint8_t>(obj+63331,(flags&8)!=0); put<uint8_t>(obj+62730,(flags&16)!=0);
+        put<uint32_t>(obj+63348,0);put<uint32_t>(obj+63352,0);put<uint32_t>(obj+63356,(flags&8)?3:0);
+        put<uint32_t>(obj+62696,0);
+        g_rng_n=12;g_rng_i=0;for(int i=0;i<12;++i)g_rng[i]=rvals[(i+flags)%std::size(rvals)];
+        g_bounds.clear();rec_n=0;rec_state=-1;
+        PPCContext ctx{};ctx.r1.u64=0xfe00;ctx.r3.u64=obj;
+        sub_822A67D0(ctx,nullptr);
+        int o_next=rec_state;int o_f25=load<uint8_t>(obj+63325),o_f26=load<uint8_t>(obj+63326),o_f27=load<uint8_t>(obj+63327);
+        int o_f30=load<uint8_t>(obj+63330),o_f31=load<uint8_t>(obj+63331),o_f730=load<uint8_t>(obj+62730);
+        int o_c48=load<uint32_t>(obj+63348),o_c52=load<uint32_t>(obj+63352),o_c56=load<uint32_t>(obj+63356);
+        raid23::LastSelection::State s;s.f25=0;s.f26=(flags&1)!=0;s.f27=(flags&2)!=0;s.f30=(flags&4)!=0;
+        s.f31=(flags&8)!=0;s.f730=(flags&16)!=0;s.c48=0;s.c52=0;s.c56=(flags&8)?3:0;
+        raid23::LastSelection::Inputs in;in.bx=bx;in.by=1880.f;in.px=bx+dx;in.py=1880.f+dy;
+        in.tx=1000.f;in.ty=1500.f;in.state=0;in.gate=true;in.enabled=true;
+        QueueRng qr(g_rng,12); int m_next=raid23::LastSelection::step(s,in,qr);
+        if(m_next!=o_next||qr.bounds!=g_bounds||int(s.f25)!=o_f25||int(s.f26)!=o_f26||
+           int(s.f27)!=o_f27||int(s.f30)!=o_f30||int(s.f31)!=o_f31||int(s.f730)!=o_f730||
+           s.c48!=o_c48||s.c52!=o_c52||s.c56!=o_c56){
+            fprintf(stderr,"last boundary mismatch bx=%g dx=%d dy=%d flags=%d orig=%d model=%d\n",bx,dx,dy,flags,o_next,m_next);
+            return 1;
+        }
+        ++cases;
+    }
+    printf("PASS last selection grid=%d\n",cases);
+    return 0;
+}

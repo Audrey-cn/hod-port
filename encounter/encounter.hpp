@@ -19,7 +19,7 @@
 #include <string_view>
 namespace raid23 {
 enum class Motion {Anchor, Walk, Blink, Hover, Swoop};
-enum class Selector {Alternate,Asyu,Puppet};
+enum class Selector {Alternate,Asyu,Puppet,Last};
 struct Pattern {
     std::string_view key;
     Motion motion;
@@ -31,7 +31,7 @@ struct Pattern {
 // timing, origin, contact boxes, forms and vitality. Selection is approximate.
 inline constexpr Pattern patterns[]={
     {"puppet",Motion::Anchor,Shot::Arc,Shot::Rain,64,3,Selector::Puppet},
-    {"last",Motion::Anchor,Shot::Aim,Shot::Volley,48,3},
+    {"last",Motion::Anchor,Shot::Aim,Shot::Volley,48,3,Selector::Last},
     {"brau",Motion::Hover,Shot::Fan,Shot::Rain,48,5},
     {"death",Motion::Swoop,Shot::Return,Shot::Ring,55,5},
     {"x1dr00",Motion::Blink,Shot::Fan,Shot::Volley,65,3},
@@ -99,6 +99,8 @@ struct Encounter {
     bool puppetFlag62868=false,puppetFlag62869=false,puppetFlag63205=false;
     bool puppetTimerActive=true,puppetTimerRunning=true;
     float puppetAccum=0,puppetInterval=0;
+    // R5 last AI persistent state (sub_822A67D0 flags/counters).
+    LastSelection::State lastState{};
     float x=0,y=0,baseY=0,focusX=0,focusY=0;
     topology19::Bounds arena{};
     const Pattern* rule=nullptr;
@@ -332,6 +334,26 @@ struct Encounter {
                                         Timeline::trigger(stage,form*3+1),1,rule->primary,rule->burst};
                     startAction(map,fallback,d.action,px,py);
                 }else startAction(map,*desc,d.action,px,py);
+            }else if(rule->selector==Selector::Last){
+                LastSelection::Inputs in;
+                in.bx=x;in.by=y;in.px=px;in.py=py;in.tx=px;in.ty=py;
+                in.state=0;in.gate=true;in.enabled=true;
+                int next=LastSelection::step(lastState,in,selectStream);
+                if(next>0){
+                    const ActionDesc* desc=lastDescForState(next);
+                    if(desc){
+                        turn=next;
+                        startAction(map,*desc,next,px,py);
+                    }else{
+                        deadline=time+std::max(1,rule->interval);
+                    }
+                }else if(next==0){
+                    // Original state 0 re-runs the decision on the next
+                    // update tick; keep the waiting phase alive for it.
+                    deadline=time+1;
+                }else{
+                    deadline=time+std::max(1,rule->interval);
+                }
             }else{
                 int mode=MoveScheduler::nextMode(rotation);
                 int id=form*3+mode;
@@ -401,6 +423,11 @@ struct Encounter {
                        int(puppetFlag62869),int(puppetFlag63205),int(puppetTimerActive),
                        int(puppetTimerRunning),int(puppetGate)})d.add(v);
             for(float v:{puppetAccum,puppetInterval})d.real(v);
+        }
+        if(rule&&rule->selector==Selector::Last){
+            for(int v:{int(lastState.f25),int(lastState.f26),int(lastState.f27),
+                       int(lastState.f30),int(lastState.f31),int(lastState.f730),
+                       lastState.c48,lastState.c52,lastState.c56})d.add(v);
         }
     }
 };
