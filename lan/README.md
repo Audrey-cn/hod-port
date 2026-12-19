@@ -14,7 +14,7 @@
 
 ## 本地核验
 
-在 native26 工作目录执行。所有自动用例仅绑定 IPv4 环回，使用本机原始资源。测试输出和二进制置于 `lan/private/`。
+在仓库根目录执行。所有自动用例仅绑定 IPv4 环回，使用本机原始资源。测试输出和二进制置于 `lan/private/`。
 
 - `bash lan/team.sh` 启动独立进程验证 2 至 6 席、房间补位、不同角色与操作、内容不符、中途断线及停发超时。指定零基章号可单独测试整局，例如 `bash lan/team.sh 3` 启动六个端，房主保持静止，第二席完成第四章并开箱。每端独立检查首领进战、击杀、金箱位置、六份个人奖品、每秒摘要与最终结果。可用 `TEAM_COUNT=4` 指定人数。执行 `bash lan/team.sh all` 复核六人普通 11 章和困难第一章。
 - `TEAM_MODE=dual bash lan/team.sh 3` 同时要求末两席离开出生点，靠近对方后按 ↑ 和 R，验证双方配对与实际扣蓝。没有生命值、位置、伤害或时钟注入。
@@ -36,7 +36,7 @@
 
 Mac 命令的章号从 1 起算，按键文件路径相对于 lan 目录。`--route` 使用对应章节的通关配装。`--input` 使用本席原有配装并读入按键文件，可搭配 `--hero 0..11`。省略二者时用 WASD、J、K、L、I、E 操作。B 或 E 互动和救援，W 加 R 发起合体，R 响应，Q 退出。手动客户端不再从进入大厅起累计 120 秒后退出。可用 --limit 秒数 指定总时长，测试脚本自行管理截止时间。
 
-房主选择第四章普通、预设苍真、6 人，保持空输入。另一台 Mac 在 `native26` 目录执行 `LAN_PAIR=1 bash lan/guests.sh <房主IPv4> <六位码> 4`。五个进程依次加入，第一位来宾负责战斗，最后两位合体，其余两人静止。省略 `LAN_PAIR=1` 可单测第四章常规路线。若在一台 Mac 上复核，可另开终端先运行 `bash lan/mac.sh host 127.0.0.1 082714 4 --players 6`，加入命令使用相同环回地址和房间码。每个进程都有独立日志。
+房主选择第四章普通、预设苍真、6 人，保持空输入。另一台主机在仓库根目录执行 `LAN_PAIR=1 bash lan/guests.sh <房主IPv4> <六位码> 4`。五个进程依次加入，第一位来宾负责战斗，最后两位合体，其余两人静止。省略 `LAN_PAIR=1` 可单测第四章常规路线。若在一台 Mac 上复核，可另开终端先运行 `bash lan/mac.sh host 127.0.0.1 082714 4 --players 6`，加入命令使用相同环回地址和房间码。每个进程都有独立日志。
 
 
 
@@ -118,7 +118,7 @@ R2 所有上述回归均通过，日志在 `logs/r2-*.log`。
 - 新脚本 `lan/recover.py`（默认 `commit_crash_s2c`）：真实第四章六席对局（host 广播 Commit 扣留 seat5，待其余 5/6 落盘后 `SIGKILL` seat5）→ 重启/重连六席 → 重复重连 → 改 session / 改 digest 错局拒绝；输出分区中/恢复后逐席 `ledger/applied/clear/pouch_total/award_count/pouch/earned`。
 
 ```sh
-cd /Users/audrey/项目/hod-port/work/p27-net
+cd "$REPO"
 clang++ -std=c++20 -O3 -Wall -Wextra -Werror -ffp-contract=off lan/room.cpp lan/mac.cpp base/stage.cpp topology/topology.cpp topology/floors.cpp actors/ambient.cpp boss/boss.cpp -o lan/private/lan-mac
 cd lan
 python3 -B recover.py commit_crash_s2c   # 约90s
@@ -137,7 +137,7 @@ python3 -B r2_bench.py r4-final private/sync slow 3 900
 ## P27 R5 房主崩溃/两局旧账本与慢端119复查
 
 ```sh
-cd /Users/audrey/项目/hod-port/work/p27-net/lan
+cd "$REPO/lan"
 clang++ -std=c++20 -O3 -Wall -Wextra -Werror -ffp-contract=off room.cpp mac.cpp ../base/stage.cpp ../topology/topology.cpp ../topology/floors.cpp ../actors/ambient.cpp ../boss/boss.cpp -o private/lan-mac
 clang++ -std=c++20 -O3 -Wall -Wextra -Werror -ffp-contract=off room.cpp sync.cpp ../base/stage.cpp ../topology/topology.cpp ../topology/floors.cpp ../actors/ambient.cpp ../boss/boss.cpp -o private/sync
 python3 -B recover.py commit_loss_c2s
@@ -152,7 +152,7 @@ python3 -B r2_bench.py r5-final ./private/sync slow 3 900
 ## P27 R6 慢端自适应同步与持久化加固
 
 ```sh
-cd /Users/audrey/项目/hod-port/work/p27-net/lan
+cd "$REPO/lan"
 clang++ -std=c++20 -O3 -Wall -Wextra -Werror -ffp-contract=off room.cpp sync.cpp ../base/stage.cpp ../topology/topology.cpp ../topology/floors.cpp ../actors/ambient.cpp ../boss/boss.cpp -o private/sync
 clang++ -std=c++20 -O3 -Wall -Wextra -Werror -ffp-contract=off room.cpp mac.cpp ../base/stage.cpp ../topology/topology.cpp ../topology/floors.cpp ../actors/ambient.cpp ../boss/boss.cpp -o private/lan-mac
 python3 -B r2_bench.py r6-new private/sync slow 3 900

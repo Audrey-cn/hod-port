@@ -142,7 +142,7 @@ def main(data,dlc):
     tables=merge([p.read_bytes() for p in [*sorted((data/'player').glob('*set.dat')),
                   *sorted(dlc.glob('*/data/item/*.dat'))]])
     rows=tables[b'SOUL']
-    path=Path(os.environ.get('P14','../port8/native14/merged.so'))
+    path=Path(os.environ.get('P14', str(Path(__file__).resolve().parents[1]/'private/tools/p14/merged.so')))
     oracle=Oracle(path.read_bytes(),tables)
     compiled={r[0]:r for r in skill_rows(tables)}
     checks=0

@@ -22,7 +22,7 @@ VIRTUAL_STOP=120
 
 def patch_got(o):
     """Bind defined ELF PLT symbols in the raw Unicorn image (ld.so would)."""
-    path=Path(os.environ.get('P14','../port8/native14/merged.so'))
+    path=Path(os.environ.get('P14', str(Path(__file__).resolve().parents[1]/'private/tools/p14/merged.so')))
     elf=ELFFile(path.open('rb'))
     dynsym=elf.get_section_by_name('.dynsym')
     for off,info,_ in iter_unpack('<QQq',elf.get_section_by_name('.rela.plt').data()):
@@ -619,7 +619,7 @@ def upgrade_source(data,dlc):
     from check_channels import ITEM,INPUT,ACTOR,Oracle as ChannelsOracle
     tables=merge([p.read_bytes() for p in [*sorted((Path(data)/'player').glob('*set.dat')),
                   *sorted(Path(dlc).glob('*/data/item/*.dat'))]])
-    image=(Path(os.environ.get('P14','../port8/native14/merged.so'))).read_bytes()
+    image=(Path(os.environ.get('P14', str(Path(__file__).resolve().parents[1]/'private/tools/p14/merged.so')))).read_bytes()
     class LevelProbe(ChannelsOracle):
         def __init__(self):
             super().__init__(image,tables);self.seen=None
@@ -797,7 +797,7 @@ def main(data,dlc):
 
     # ---- P27 DLC multi-shot tiers vs original spawn modules ----
     rows=parse_dlc(subprocess.check_output([str(cpp),'dlc'],text=True))
-    reader=os.environ.get('LOCAL_STAGE_READER','../native23/roster/private/stage-test')
+    reader=os.environ.get('LOCAL_STAGE_READER', str(Path(__file__).resolve().parents[1]/'private/tools/stage-test'))
     shots=0
     mods={sid:DlcShot(Path_(dlc),reader,sid) for sid in (1566,1567,1722)}
     for sid,dir_,level,n,values in rows:

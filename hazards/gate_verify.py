@@ -1,4 +1,4 @@
-"""Run from native25 with python3 -B hazards/gate_verify.py "$SRC".
+"""Run from repo root with python3 -B hazards/gate_verify.py "$SRC".
 
 Host-only check. No generated guest code or game assets enter the APK.
 TU2 class identification uses each constructor's parameter layout, ordered
@@ -25,9 +25,10 @@ outside the scope of the oracle.
 import hashlib,os,re,struct,subprocess as sp,sys,tempfile
 from pathlib import Path
 here=Path(__file__).resolve().parent
-sdk=Path(os.environ.get("REX_SDK","../p6source/sdk"))
-source=Path(os.environ.get("REX_GEN","../port8/vst/generated"))/"default"
-reader=Path(os.environ.get("STAGE_READER","private/stage-test"))
+root=here.parent
+sdk=Path(os.environ.get("REX_SDK",str(root/"private/tools/rex-sdk")))
+source=Path(os.environ.get("REX_GEN",str(root/"private/tools/rex-gen")))/"default"
+reader=Path(os.environ.get("STAGE_READER",str(root/"private/tools/stage-test")))
 def compile_oracle():
     names=set(("sub_"+s for s in "823A55B0 823A5CE0 82380BB8 823805C8 823BCC80 823BC620 823BC700 823A7E18 82392850 823AAF48 823AB2A0".split()))
     names.update(("__savegprlr_29","__restgprlr_29"))

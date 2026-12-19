@@ -9,7 +9,7 @@ import sys
 from io import BytesIO
 
 ROOT=Path(__file__).resolve().parents[1]
-sys.path.insert(0,str(ROOT.parent/'native18'))
+sys.path.insert(0,os.environ.get('HOD_TOOLS',str(ROOT/'private/tools')))
 import reference as ref
 from unicorn import UC_HOOK_CODE
 from unicorn.arm64_const import (UC_ARM64_REG_X0,UC_ARM64_REG_X1,UC_ARM64_REG_LR,

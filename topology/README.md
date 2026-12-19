@@ -1,6 +1,6 @@
 # P19 static stage topology
 
-The full target uses topology.cpp and floors.cpp. The static test compiles just topology.cpp. They need C++20 and the standard library. Host tests use source data from `STAGE`. The optional reference comparison uses Python, Unicorn, pyelftools and the P14 artifact selected by `tests/reference.py` via the P14 environment variable.
+The full target uses topology.cpp and floors.cpp. The static test compiles just topology.cpp. They need C++20 and the standard library. Host tests use source data from `STAGE`. The optional reference comparison uses Python, Unicorn, pyelftools and the P14 artifact selected via `P14` (default `private/tools/p14/merged.so`).
 
 ```sh
 clang++ -std=c++20 -O1 -Wall -Wextra -Werror -fsanitize=address,undefined topology.cpp tests/test.cpp -o .test
@@ -23,7 +23,7 @@ Run `python3 -B tests/soma_motion.py` with the local P14 APK (optional `P14_APK`
 * 830AB410 combines movement base +316 with stat fields +388 and +392 then applies direction. 830A00F8 loads the base from 0x830922AC. Eight synthetic tests passed.
 * 830AD858 and 830ADC60 select separate impulses from state +28 and +36, both taking actor gravity +708. Eight synthetic tests passed. 830AD560 loads the two impulses from 0x830921D0 and 0x830921D8. The speed cap comes from 0x83092268.
 * 830AC938 and 830ACD18 construct a speed and acceleration pair from base speed and modifiers +400 or +396. The tuning pairs start at 0x830921F0 and 0x83092204 respectively. Eight synthetic tests passed before virtual dispatch. Specific action labels still require verification.
-* The local upstream source at `../../port8/latest/src/framerate_fixes.cpp` documents seconds scaled to 60 Hz. This is evidence for a nominal time base, independent of any particular measured P14 frame duration.
+* A local upstream note (framerate_fixes.cpp, outside this repository) documents seconds scaled to 60 Hz. This is evidence for a nominal time base, independent of any particular measured P14 frame duration.
 
 ## P19b first-chapter moving platforms
 

@@ -27,7 +27,7 @@ FRAMES = {'__savegprlr_26', '__restgprlr_26'}
 
 
 def load():
-    source = Path(os.environ.get('P14', HERE.parent / 'port8/native14/merged.so'))
+    source = Path(os.environ.get('P14', HERE.parents[1] / 'private/tools/p14/merged.so'))
     if zipfile.is_zipfile(source):
         with zipfile.ZipFile(source) as archive:
             data = archive.read('lib/arm64-v8a/libmain.so')

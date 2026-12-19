@@ -12,7 +12,7 @@
 
 ## 原版代码对照
 
-在原生工程根目录运行以下命令。变量 `SRC` 指向本机 HoD 的 `game-data/data`。要求导入 22 份 SET 与 HIT2，并准备好本地 `private/stage-test`、ReX SDK 和 TU2 重编译代码。对照程序使用临时目录，生成的原版函数与游戏数据不进入运行时。
+在原生工程根目录运行以下命令。变量 `SRC` 指向本机 HoD 的 `game-data/data`。要求导入 22 份 SET 与 HIT2，并准备好本地 `private/tools/stage-test`、ReX SDK 和 TU2 重编译代码（可用 `STAGE_READER`、`REX_SDK`、`REX_GEN` 指定）。对照程序使用临时目录，生成的原版函数与游戏数据不进入运行时。
 
 ```sh
 python3 -B hazards/gate_verify.py "$SRC"

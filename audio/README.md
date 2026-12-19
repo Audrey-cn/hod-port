@@ -1,6 +1,6 @@
 # 本地原声音效与章节音乐
 
-`DATA` 指向本地的 `HoD/game-data/data`。在此目录运行以下命令。使用本机已安装的 FFmpeg，需支持 XMA2 解码和 Vorbis 编码。可用 `FFMPEG` 指定可执行文件。脚本不联网，不分发音频，生成文件请保留在本地私有目录。
+`DATA` 指向本地的 `HoD/game-data/data`。在此目录运行以下命令。使用本机已安装的 FFmpeg，需支持 XMA2 解码和 Vorbis 编码。可执行文件须在 `PATH` 中，或用 `FFMPEG` 指定绝对路径。脚本不联网，不分发音频，生成文件请保留在本地私有目录。
 
 ```sh
 python3 -B export_audio.py "$DATA" private/out

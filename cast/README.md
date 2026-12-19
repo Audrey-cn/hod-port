@@ -1,6 +1,6 @@
 # 角色图集与攻击窗口
 
-在 native22 目录运行以下命令。data 指向原包 game-data/data，DLC 指向含 AddCharacter 子目录的 00000002。省略 DLC 时只生成基础角色。导入器始终保留 Soma 原有图集和攻击路径。
+在仓库根目录运行以下命令。data 指向原包 game-data/data，DLC 指向含 AddCharacter 子目录的 00000002。省略 DLC 时只生成基础角色。导入器始终保留 Soma 原有图集和攻击路径。
 
 ```sh
 python3 -B cast/export.py "$data" "$PWD/private/assets" "$DLC"

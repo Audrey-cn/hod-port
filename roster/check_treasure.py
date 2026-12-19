@@ -2,11 +2,11 @@
 from pathlib import Path
 from io import BytesIO
 from collections import Counter
-import struct, subprocess, sys
+import struct, subprocess, sys, os
 from treasure import HERE, BASE, KINDS, extract
 from export import ORDER, merge
 from names import collect
-sys.path.insert(0,str(HERE.parents[1]/'native18'))
+sys.path.insert(0,os.environ.get('HOD_TOOLS',str(HERE.parent / 'private/tools')))
 import reference as ref
 from unicorn import UC_HOOK_CODE
 from unicorn.arm64_const import (UC_ARM64_REG_X0,UC_ARM64_REG_X1,UC_ARM64_REG_LR,UC_ARM64_REG_PC,UC_ARM64_REG_SP)

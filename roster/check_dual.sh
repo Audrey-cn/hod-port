@@ -19,7 +19,7 @@ if [[ $# -ge 2 ]]; then
     else
         echo "P26 object comparison skipped, missing TU2 test inputs"
     fi
-    if [[ -x "${LOCAL_STAGE_READER:-../native23/roster/private/stage-test}" ]]; then
+    if [[ -x "${LOCAL_STAGE_READER:-private/tools/stage-test}" ]]; then
         python3 -B roster/check_globus.py "$2"
     else
         echo "Globus probe skipped, LOCAL_STAGE_READER not executable"

@@ -13,8 +13,8 @@ from elftools.elf.elffile import ELFFile
 from unicorn import Uc, UC_ARCH_ARM64, UC_MODE_ARM
 from unicorn.arm64_const import UC_ARM64_REG_X0, UC_ARM64_REG_X1, UC_ARM64_REG_SP, UC_ARM64_REG_PC
 
-ROOT = Path(__file__).resolve().parents[3]
-with ZipFile(os.environ.get('P14_APK', ROOT/'port8/native14/stage.apk')) as apk:
+ROOT = Path(__file__).resolve().parents[2]
+with ZipFile(os.environ.get('P14_APK', ROOT/'private/tools/p14/stage.apk')) as apk:
     image = apk.read('lib/arm64-v8a/libharmonyrecomp_dllSoma.so')
 assert hashlib.sha256(image).hexdigest() == 'cb694a026ff2948e9f656ae99b1a23152c05ced1a60815167d369018045a55f3'
 elf = ELFFile(BytesIO(image))

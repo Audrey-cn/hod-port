@@ -1,6 +1,6 @@
 # P26 从出生点到结算的按键回放
 
-在 native26 根目录已有私有资源和导航按键后运行。下标 1 至 10 对应第二至十一章普通难度。第一章沿用 route 目录的现有测试。无参数时处理十章，也可在命令后添加一个或多个下标。
+在仓库根目录已有私有资源和导航按键后运行。下标 1 至 10 对应第二至十一章普通难度。第一章沿用 route 目录的现有测试。无参数时处理十章，也可在命令后添加一个或多个下标。
 
 ```sh
 bash campaign/combat/run.sh --check
@@ -23,7 +23,7 @@ bash campaign/combat/repath.sh
 
 ## 第九章与第十章的原版首领对照
 
-在 native26 根目录离线运行，DLC 为原扩展包的 00000002。需要本地 ReX SDK、已有的 PPC 重编译产物、原 DLL 以及只读的 DLC 字段查询工具。默认位置为 ../p6source/sdk、../port8/vst/generated 和 ../native23/roster/private/stage-test，可分别用 REX_SDK、REX_GEN、STAGE_READER 指定。后者接受两个参数，按十进制字节偏移和字数从标准输入的本地模块读取大端数据。
+在仓库根目录离线运行，DLC 为原扩展包的 00000002。需要本地 ReX SDK、已有的 PPC 重编译产物、原 DLL 以及只读的 DLC 字段查询工具，均为可选私有对照资源，不随公开库发布。可用环境变量 `REX_SDK`、`REX_GEN`、`STAGE_READER` 指定；本地默认读取 `private/tools/rex-sdk`、`private/tools/rex-gen` 和 `private/tools/stage-test`。后者接受两个参数，按十进制字节偏移和字数从标准输入的本地模块读取大端数据。
 
 ```sh
 python3 -B campaign/combat/fc_verify.py "$DLC"

@@ -1,6 +1,6 @@
 # 第一章静态图层覆盖
 
-在 `native20` 下导入完整的 bg.png 和 fg.png 后执行。生成需要 Pillow，独立验证另需 NumPy。
+在仓库根目录导入完整的 bg.png 和 fg.png 后执行。生成需要 Pillow，独立验证另需 NumPy。
 
 ```sh
 python3 -B visibility/export.py private/assets

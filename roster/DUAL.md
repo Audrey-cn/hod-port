@@ -12,7 +12,7 @@ bash roster/test.sh "$DATA" "$DLC"
 bash roster/check_channels.sh "$DATA" "$DLC"
 ```
 
-第一条测试仅编译运行 C++20 与 ASan、UBSan。第二条同时跑本机原程序。P14 和 APK14 可指定主库与 APK，默认分别为 ../port8/native14/merged.so 和 ../port8/native14/stage.apk。LOCAL_STAGE_READER 默认使用本机已有的 ../native23/roster/private/stage-test。只读工具从标准输入读入自有原始文件，根据两个十进制参数（镜像内字节偏移和 32 位字数）输出对应的原始数据。可传第三个参数指定已提取的私有配对矩阵，免去主程序镜像读取。没有读取器时只跳过单列的格洛布斯模块测试。代码包不包含读取器、原始矩阵、主程序、游戏 DLL 或其他私有文件。
+第一条测试仅编译运行 C++20 与 ASan、UBSan。第二条同时跑本机原程序。P14 和 APK14 可指定主库与 APK，默认分别为 `private/tools/p14/merged.so` 和 `private/tools/p14/stage.apk`。LOCAL_STAGE_READER 默认使用本机已有的 `private/tools/stage-test`。只读工具从标准输入读入自有原始文件，根据两个十进制参数（镜像内字节偏移和 32 位字数）输出对应的原始数据。可传第三个参数指定已提取的私有配对矩阵，免去主程序镜像读取。没有读取器时只跳过单列的格洛布斯模块测试。代码包不包含读取器、原始矩阵、主程序、游戏 DLL 或其他私有文件。
 
 ## 实际执行的依据
 

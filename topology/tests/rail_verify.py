@@ -1,4 +1,4 @@
-"""Run from native26 with python3 -B topology/tests/rail_verify.py "$SRC"."""
+"""Run from repo root with python3 -B topology/tests/rail_verify.py "$SRC"."""
 import sys
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'hazards'))

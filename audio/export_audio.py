@@ -38,8 +38,6 @@ SFX = {
 def ffmpeg():
     options = (
         os.environ.get('FFMPEG'), shutil.which('ffmpeg'),
-        '/Applications/MiniMax Design.app/Contents/Resources/ffmpeg/ffmpeg',
-        '/Applications/OpenFilm.app/Contents/Resources/runtime/ffmpeg/ffmpeg',
     )
     for opt in options:
         if opt and os.access(opt, os.X_OK):

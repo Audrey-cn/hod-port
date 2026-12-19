@@ -1,7 +1,7 @@
 """Optional offline comparison against the verified P14 ARM64 collision routines.
 
 Runs empty-dynamic-object static probes in Unicorn. Use python3 -B, STAGE and
-optionally P14 per native18/reference.py. No title data is written to disk.
+optionally P14 per private/tools/reference.py. No title data is written to disk.
 """
 import os
 import struct

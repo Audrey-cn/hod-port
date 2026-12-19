@@ -41,7 +41,7 @@ class Globus(Module):
 
 if __name__=='__main__':
     if not __debug__:raise RuntimeError('enable assertions')
-    o=Globus(Path(sys.argv[1]),os.environ.get('LOCAL_STAGE_READER','../native23/roster/private/stage-test'))
+    o=Globus(Path(sys.argv[1]),os.environ.get('LOCAL_STAGE_READER', str(Path(__file__).resolve().parents[1]/'private/tools/stage-test')))
     cpp=Path(__file__).parent/'private/check_dual'
     rows=subprocess.check_output([cpp,'globus']).splitlines()
     assert len(rows)==4

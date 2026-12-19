@@ -1,4 +1,4 @@
-"""Run from native26 with python3 -B hazards/fire_verify.py "$SRC"."""
+"""Run from repo root with python3 -B hazards/fire_verify.py "$SRC"."""
 from reference import *
 names='''sub_823901E8 sub_82390590 sub_82390A28 sub_82391448 sub_82390DA0 sub_82390EB0 sub_82583368
 __savegprlr_22 __restgprlr_22 __savegprlr_25 __restgprlr_25 __savefpr_25 __restfpr_25 __savegprlr_26 __restgprlr_26'''

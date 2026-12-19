@@ -4,7 +4,7 @@
 
 ## 构建与验证
 
-在 `native20/actors` 中执行，`DATA` 指向内含 opd、gimmick、enemy 的 game-data/data 目录。需要 Python 3、Pillow 与支持 C++20 的 Clang。C++ 测试还要先准备 `../private/assets/stage00_00_set.dat` 和 `stage00_00_hit.hit2`。
+在 `actors/` 目录中执行，`DATA` 指向内含 opd、gimmick、enemy 的 game-data/data 目录。需要 Python 3、Pillow 与支持 C++20 的 Clang。C++ 测试还要先准备 `../private/assets/stage00_00_set.dat` 和 `stage00_00_hit.hit2`。
 
 ```sh
 python3 -B export_actors.py "$DATA" ../private/assets

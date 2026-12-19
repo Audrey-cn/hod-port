@@ -1,6 +1,6 @@
 # 第一章 Fafni
 
-从 `work/native20` 执行。首个参数指向原游戏的 `game-data/data`。主工程已导入 `stage00_00_set.dat` 和 `stage00_00_hit.hit2` 后可直接运行主机单元测试。
+从仓库根目录执行。首个参数指向原游戏的 `game-data/data`。主工程已导入 `stage00_00_set.dat` 和 `stage00_00_hit.hit2` 后可直接运行主机单元测试。
 
 ```sh
 python3 -B boss/export_boss.py "$DATA" private/assets

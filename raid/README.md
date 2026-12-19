@@ -1,6 +1,6 @@
 # 共用首领图集与接触窗口
 
-在 native26 下运行。SRC 指向本地原包 game-data/data，DLC 指向扩展内容的 00000002。两份导出程序均直接读取本地原始资源，无需预先导出关卡。
+在仓库根目录运行。SRC 指向本地原包 game-data/data，DLC 指向扩展内容的 00000002。两份导出程序均直接读取本地原始资源，无需预先导出关卡。
 
 ```sh
 python3 -B raid/export.py "$SRC" "$PWD/private/assets" "$DLC"

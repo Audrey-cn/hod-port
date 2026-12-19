@@ -4,9 +4,9 @@ from pathlib import Path
 import os,re,subprocess,tempfile,sys
 HERE=Path(__file__).resolve().parent
 ROOT=HERE.parents[1]
-SDK=Path(os.environ.get("REX_SDK","../p6source/sdk"))
-GEN=Path(os.environ.get("REX_GEN","../port8/vst/generated"))
-IMG=Path(os.environ.get("TU2_IMAGE",str(ROOT/"logs/scratch/tu2_image.bin")))
+SDK=Path(os.environ.get("REX_SDK",str(ROOT/"private/tools/rex-sdk")))
+GEN=Path(os.environ.get("REX_GEN",str(ROOT/"private/tools/rex-gen")))
+IMG=Path(os.environ.get("TU2_IMAGE",str(ROOT/"private/tools/tu2_image.bin")))
 def body(symbol):
     srcs=sorted((GEN/"default").glob("harmonyrecomp_recomp.*.cpp"))
     for f in srcs:

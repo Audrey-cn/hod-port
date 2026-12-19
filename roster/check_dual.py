@@ -99,12 +99,12 @@ def main(data,dlc,table=None):
     else:
         raw=(data/'../default.xex').read_bytes()
         assert sha256(raw).hexdigest()=='0d625b8143e6f25aca7fa483fbd4b649cd01bcd446bb26b78a0ee25b46e66dd8'
-        reader=os.environ.get('LOCAL_STAGE_READER','../native23/roster/private/stage-test')
+        reader=os.environ.get('LOCAL_STAGE_READER', str(Path(__file__).resolve().parents[1]/'private/tools/stage-test'))
         matrix=subprocess.check_output([reader,str(0x1c9cc8),'81'],input=raw)
     assert len(matrix)==324 and sha256(matrix).hexdigest()=='362d713f51d63a1ef92431b31839be3387facd1b8b8986487bb7f8acd300d2df'
     tables=merge([p.read_bytes() for p in [*sorted((data/'player').glob('*set.dat')),
                   *sorted(dlc.glob('*/data/item/*.dat'))]])
-    image=Path(os.environ.get('P14','../port8/native14/merged.so')).read_bytes()
+    image=Path(os.environ.get('P14', str(Path(__file__).resolve().parents[1]/'private/tools/p14/merged.so'))).read_bytes()
     from check_contacts import contacts
     oracle=contacts(Unions,PEER,STATE)(image,tables,matrix)
     cpp=Path(__file__).parent/'private/check_dual'

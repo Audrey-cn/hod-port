@@ -1,0 +1,19 @@
+name: redline
+on: [push, pull_request]
+jobs:
+  redline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reject forbidden tracked files
+        run: |
+          set -e
+          bad=$(git ls-files | grep -Ei '\.(apk|aab|xex|xexp|dds|xwb|xsb|xgs|arc|opd|hit2|ogg|mp3|wav|so|dll|dylib|jks|keystore|pem|key|pass|pack|bin|raw|png|jpg|jpeg|gif|webp|zip|tgz|tar|gz)$' || true)
+          if [ -n "$bad" ]; then echo "红线文件:"; echo "$bad"; exit 1; fi
+          badpaths=$(git ls-files | grep -E '(^|/)(private|work|outputs|logs)/' | grep -v '^evidence/' || true)
+          if [ -n "$badpaths" ]; then echo "私有目录被跟踪:"; echo "$badpaths"; exit 1; fi
+      - name: Reject personal paths and credentials
+        run: |
+          set -e
+          bad=$(git grep -nIE '/Users/[A-Za-z]|/home/[A-Za-z]|AudreydeMacBook|BEGIN [A-Z ]*PRIVATE KEY|gh[pousr]_[A-Za-z0-9]{10,}' -- . ':(exclude)evidence' ':(exclude).github' || true)
+          if [ -n "$bad" ]; then echo "$bad"; exit 1; fi

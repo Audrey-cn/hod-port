@@ -13,7 +13,7 @@ HASH='cb694a026ff2948e9f656ae99b1a23152c05ced1a60815167d369018045a55f3'
 MACHINE,BODY,HEALTH=0x1000,0x2000,0x3000
 class Module(Oracle):
     def load(self,name,digest,guestBase):
-        apk=Path(os.environ.get('APK14','../port8/native14/stage.apk'))
+        apk=Path(os.environ.get('APK14', str(Path(__file__).resolve().parents[1]/'private/tools/p14/stage.apk')))
         with ZipFile(apk) as bundle:
             image=bundle.read(f'lib/arm64-v8a/libharmonyrecomp_{name}.so')
         assert sha256(image).hexdigest()==digest

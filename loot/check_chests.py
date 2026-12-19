@@ -1,14 +1,15 @@
 """P14 offline check of eligible one-entry weighted pools and fallback behavior.
 
-Run from a local working tree with native18/reference.py and the verified P14
+Run from repo root with private/tools/reference.py and the verified P14
 library. The item category boundaries and random roll are synthetic. This does
 not read the original runtime palette table or simulate online inventory.
 """
 from pathlib import Path
+import os
 import struct
 import sys
 from io import BytesIO
-sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'native18'))
+sys.path.insert(0,os.environ.get('HOD_TOOLS',str(Path(__file__).resolve().parents[1]/'private/tools')))
 import reference as ref
 from unicorn import UC_HOOK_CODE
 from unicorn.arm64_const import (UC_ARM64_REG_X0,UC_ARM64_REG_X1,UC_ARM64_REG_LR,

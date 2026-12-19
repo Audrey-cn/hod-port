@@ -4,9 +4,9 @@ from hashlib import sha256
 import os,re,struct,subprocess,sys,tempfile
 
 HERE=Path(__file__).resolve().parent
-SDK=Path(os.environ.get("REX_SDK","../p6source/sdk"))
-GEN=Path(os.environ.get("REX_GEN","../port8/vst/generated"))
-READ=Path(os.environ.get("STAGE_READER","../native23/roster/private/stage-test"))
+SDK=Path(os.environ.get("REX_SDK",str(ROOT/"private/tools/rex-sdk")))
+GEN=Path(os.environ.get("REX_GEN",str(ROOT/"private/tools/rex-gen")))
+READ=Path(os.environ.get("STAGE_READER",str(ROOT/"private/tools/stage-test")))
 
 def module(root,name,digest,ids,fields):
     raw=(root/(name+'.dll')).read_bytes()

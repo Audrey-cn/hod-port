@@ -1,6 +1,6 @@
 # P23 开关与升降机关
 
-从 `work/native23` 运行。导入仅读取用户提供的本地游戏文件。
+从仓库根目录运行。导入仅读取用户提供的本地游戏文件。
 
 ```sh
 python3 -B machinery/export_machinery.py "$DATA" private/assets
@@ -11,7 +11,7 @@ C++20 入口为 `machinery20::Machines machines{setup}`。主角移动结束后�
 
 ## 数据与依据
 
-`stage00_00_set.dat` 中三个子对象的原点均为 (0,0)。代码依据相邻的父子层级和开关坐标来关联它们。表中函数号可以在工程的原始生成代码 `port8/direct/generated/default/` 核对。运行时不加载旧引擎。
+`stage00_00_set.dat` 中三个子对象的原点均为 (0,0)。代码依据相邻的父子层级和开关坐标来关联它们。表中函数号可以在本地私有重编译生成代码 `private/tools/rex-gen/default/` 核对。运行时不加载旧引擎。
 
 | 机关 | SET 父开关 | 已核对的依据 | 原生拟合部分 |
 | --- | --- | --- | --- |

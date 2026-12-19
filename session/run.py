@@ -13,7 +13,7 @@ OUT = HERE / 'private'
 os.umask(0o077)
 OUT.mkdir(exist_ok=True)
 args = argparse.ArgumentParser(description=__doc__)
-args.add_argument('--sdk', type=Path, default=ROOT.parent/'p6source/sdk')
+args.add_argument('--sdk', type=Path, default=Path(os.getenv('REX_SDK', ROOT/'private/tools/rex-sdk')))
 args.add_argument('--asan', action='store_true')
 args.add_argument('--ndk', action='store_true', help='Also cross-compile the two-process peer (does not install)')
 args.add_argument('--transport', action='store_true', help='Only check SDK transport, lockstep, and loadouts')
@@ -44,7 +44,8 @@ def build(ndk):
     variant='-host'
     if ndk:
         directory=Path(os.getenv('ANDROID_NDK_HOME', Path.home()/'Library/Android/sdk/ndk/28.2.13676358'))
-        compiler=str(Path(os.getenv('BIN',directory/'toolchains/llvm/prebuilt/darwin-x86_64/bin'))/'aarch64-linux-android28-clang++')
+        prebuilt=os.getenv('NDK_PREBUILT', (os.uname().sysname.lower())+'-x86_64')
+        compiler=str(Path(os.getenv('BIN',directory/'toolchains/llvm/prebuilt'/prebuilt/'bin'))/'aarch64-linux-android28-clang++')
         variant='-arm64'
     elif a.asan:
         flags+=['-fsanitize=address,undefined','-fno-sanitize-recover=all','-g']

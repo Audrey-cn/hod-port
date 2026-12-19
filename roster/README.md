@@ -1,6 +1,6 @@
 # P24 角色、配装与技能
 
-从 native24 目录运行以下命令。data 指向原包的 game-data/data，DLC 指向扩展内容根目录 00000002，out 指向本地构建用图集目录。
+从仓库根目录运行以下命令。data 指向原包的 game-data/data，DLC 指向扩展内容根目录 00000002，out 指向本地构建用图集目录。
 
 ```sh
 python3 -B roster/export.py "$data" "$DLC"
@@ -62,7 +62,7 @@ P14 主程序的 sub_8244FFF8 调用 sub_824501D0。后者用 sub_8246EA48 读�
 - 原生 Spells::settle 在玩家输入处理后、攻击结算前执行。每个固定模拟步扣除每秒速率的六十分之一。画面显示整数 MP，余额以 1/60 MP 为单位保留在每个玩家独立的 manaFraction，非零时写入 captureExtra，开关间保留，补至满值后清零。该算法消除了浮点连续相减的累计舍入。原版浮点数在临界步可能有舍入差异。
 - 终极卫兵 1687 和两种美杜莎 1698、1718 走其他控制路径，继续沿用现有计费。持续魂的命中形态、音效、技能成长、原版菜单槽位和启动后的额外状态尚未核对。本次保留原有主动技能选择方式。
 
-本地运行以下验证，需要 Python 的 unicorn 与 pyelftools、已导入的原始私有数据和经核验的 P14 ARM64 主库。P14 环境变量可指定库路径，默认使用相邻的 port8/native14/merged.so。
+本地运行以下验证，需要 Python 的 unicorn 与 pyelftools、已导入的原始私有数据和经核验的 P14 ARM64 主库。P14 环境变量可指定库路径，默认使用 `private/tools/p14/merged.so`。
 
 ```sh
 bash roster/check_channels.sh "$data" "$DLC"
