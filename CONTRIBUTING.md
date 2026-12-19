@@ -14,8 +14,9 @@
 - 可使用 GitHub Issues 记录待办/缺陷，Pull Request 记录改动与评审，Release 只放源码包，不放游戏数据或 APK。
 - 项目进度：当前主分支为 `main`，最新 RC 标签 `p27-rc4`（`e1ebd8d`），P27 R7 四组候选分支已本地保存但未合并，需评审后进入下一 RC。
 
-## 本地工具（不随仓库分发）
+## 本地开发环境与工具（不随仓库分发）
 
-- Python 3 + NumPy + Pillow；支持 C++20 的 Clang；JDK；Android SDK 35、Build Tools 36.0.0、NDK 28.2.13676358；FFmpeg（支持 XMA2 解码和 Vorbis 编码，`FFMPEG` 或 `PATH`）。
-- 可选对照工具：`private/tools/rex-sdk`、`private/tools/rex-gen`、`private/tools/tu2_image.bin`、`private/tools/p14/{merged.so,stage.apk}`、`private/tools/stage-test`、`private/tools/reference.py`。脚本支持对应环境变量 `REX_SDK`、`REX_GEN`、`TU2_IMAGE`、`P14`、`APK14`、`STAGE_READER`、`LOCAL_STAGE_READER`、`HOD_TOOLS` 覆盖。
+- 完整依赖清单、macOS/Linux 安装步骤、环境变量和常见报错见 [docs/SETUP.md](docs/SETUP.md)；可先运行 `bash scripts/check_env.sh` 自检。
+- 必需依赖摘要：Python 3（`>=3.9`）+ `numpy` + `Pillow`（`requirements.txt`）；支持 C++20 与 ASan/UBSan 的主机 `clang++`；JDK（`javac`、`keytool`）；Android SDK platform `android-35`、Build-Tools `36.0.0`、NDK `28.2.13676358`（可用 `ANDROID_HOME`、`ANDROID_NDK_HOME`、`NDK_PREBUILT`、`BIN` 覆盖）；FFmpeg（需支持 XMA2 解码和 Vorbis 编码，`FFMPEG` 或 `PATH`）；`zip`、`openssl`、`shasum`（或 `sha256sum`）。
+- 可选离线差分/oracle 依赖：`requirements-optional.txt`（`unicorn`、`pyelftools`），以及 `private/tools/rex-sdk`、`private/tools/rex-gen`、`private/tools/tu2_image.bin`、`private/tools/p14/{merged.so,stage.apk}`、`private/tools/stage-test`、`private/tools/reference.py`。脚本支持对应环境变量 `REX_SDK`、`REX_GEN`、`TU2_IMAGE`、`P14`、`APK14`、`P14_APK`、`STAGE_READER`、`LOCAL_STAGE_READER`、`HOD_TOOLS` 覆盖。
 - 许可证：GPL-2.0，见 `LICENSE`。

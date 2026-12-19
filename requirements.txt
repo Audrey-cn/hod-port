@@ -1,0 +1,4 @@
+# Required Python packages for import.sh and host regression tests.
+# Tested with Python 3.9.6: numpy 2.0.2, Pillow 11.3.0.
+numpy>=2.0
+Pillow>=11.0

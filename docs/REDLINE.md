@@ -16,6 +16,9 @@
 ```sh
 git clone https://github.com/Audrey-cn/hod-port.git
 cd hod-port
+# 检查并安装环境依赖（详见 docs/SETUP.md / AGENTS.md）
+bash scripts/check_env.sh
+python3 -m pip install -r requirements.txt
 # 将自有原版包解压后的 game-data/data 与 DLC 00000002 传参
 bash import.sh "$SRC" "$DLC"
 bash test.sh

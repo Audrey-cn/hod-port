@@ -5,6 +5,7 @@ BYOG（Bring Your Own Game）源码研究项目：将 PS3 / Xbox 360 原版《�
 **公开仓库只包含源码、脚本、测试和 ASCII 证据。** 贴图、模型、音频、关卡表、DLC 数据、原版镜像和签名材料均不随仓库分发；每位使用者必须使用自己合法持有的原版游戏包，在本地导入。
 
 - 许可证：[GPL-2.0](LICENSE)
+- 依赖与环境配置：[docs/SETUP.md](docs/SETUP.md)（Agent/协作者入口：[AGENTS.md](AGENTS.md)）
 - 严格红线：[docs/REDLINE.md](docs/REDLINE.md)
 - 协作规范：[CONTRIBUTING.md](CONTRIBUTING.md)
 - 协作记录与当前阶段：[docs/collab/README.md](docs/collab/README.md)
@@ -12,9 +13,15 @@ BYOG（Bring Your Own Game）源码研究项目：将 PS3 / Xbox 360 原版《�
 
 ## 协作者快速开始
 
+依赖清单、macOS/Linux 安装命令、环境变量和常见报错见 **[docs/SETUP.md](docs/SETUP.md)**。拉取仓库后可先运行 `bash scripts/check_env.sh` 检查本机环境，再按下方步骤操作；编码 Agent 可直接阅读 [AGENTS.md](AGENTS.md)。
+
 前提：拥有一份合法原版包（含 `HoD/game-data/data` 与 DLC 目录 `00000002`）。在仓库根目录执行：
 
 ```sh
+# 0. 检查依赖并安装 Python 包
+bash scripts/check_env.sh
+python3 -m pip install -r requirements.txt
+
 # 1. 设置本地原版数据路径（解压包示例）
 SRC="/path/to/HarmonyRecomp-Android-0.43-zh-univ/HoD/game-data/data"
 DLC="/path/to/HarmonyRecomp-Android-0.43-zh-univ/Android/data/net.dojutsu.harmony/files/user/0000000000000000/58410A7A/00000002"
@@ -30,7 +37,7 @@ bash campaign/check.sh
 bash build.sh
 ```
 
-`import.sh` 依赖 Python 3、NumPy、Pillow 和支持 XMA2 解码/Vorbis 编码的 `ffmpeg`（`FFMPEG` 或 `PATH`）。`build.sh` 需要 Clang C++20、JDK、Android SDK 35、Build Tools 36.0.0、NDK 28.2.13676358（可用 `ANDROID_HOME`、`ANDROID_NDK_HOME`、`BIN` 覆盖）。生成产物位于 `private/`（约 171MB，APK 约 164MB），禁止提交。
+核心依赖摘要：`import.sh` 需要 Python 3（`>=3.9`）、`numpy`、`Pillow` 和支持 XMA2 解码与 Vorbis 编码的 `ffmpeg`（`FFMPEG` 或 `PATH`）。`test.sh` 需要主机 `clang++`（C++20，含 ASan/UBSan）。`build.sh` 还需要 JDK（`javac`、`keytool`）、Android SDK platform `android-35`、Build-Tools `36.0.0`、NDK `28.2.13676358`、`zip`、`openssl`、`shasum`（或 `sha256sum`）；SDK 位置可用 `ANDROID_HOME`、`ANDROID_NDK_HOME`、`NDK_PREBUILT`、`BIN` 覆盖。可选离线差分脚本另需 `requirements-optional.txt`（`unicorn`、`pyelftools`）和本地 `private/tools/` 对照资源，见 [docs/SETUP.md](docs/SETUP.md)。生成产物位于 `private/`（约 171MB，APK 约 164MB），禁止提交。
 
 已验证的基线流程（2026-12-19，以干净检出 + 原版 ZIP 复测）：`import.sh` 生成 332 个资源文件；`test.sh` PASS；`campaign/check.sh` pass=10、112999 tick、1800 次视图检查；`build.sh` 生成 164MB `private/native19.apk`。
 

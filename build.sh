@@ -54,4 +54,8 @@ fi
 "$bt/apksigner" sign --ks "$signing/native.jks" --ks-pass "file:$signing/key.pass" --out native19.apk aligned.apk
 "$bt/apksigner" verify native19.apk
 "$bt/zipalign" -c -P 16 4 native19.apk
-shasum -a 256 native19.apk
+if command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 native19.apk
+else
+    sha256sum native19.apk
+fi

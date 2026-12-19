@@ -1,0 +1,6 @@
+# Optional Python packages used only by offline oracle/differential scripts
+# (roster/check_*.py, encounter/oracle.py, loot/check_chests.py, topology/tests/*).
+# Normal import.sh -> test.sh -> campaign/check.sh -> build.sh does not need them.
+# Tested with Python 3.9.6: unicorn 2.1.4, pyelftools 0.32.
+unicorn>=2.1
+pyelftools>=0.32

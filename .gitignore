@@ -1,6 +1,8 @@
 # Local derived game data, generated assets, and private test outputs
 **/private/
 **/__pycache__/
+.venv/
+venv/
 *.pyc
 logs/
 /outputs/
