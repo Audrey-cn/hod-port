@@ -74,3 +74,9 @@ bash build.sh
 - `p26-baseline`：导入已验证 P26 源码与证据
 - `p27-rc1` / `p27-rc2` / `p27-rc3` / `p27-rc4`：P27 分轮集成（详见 [docs/collab](docs/collab/README.md)）
 - R7 候选分支 `p27/{boss,net,skill,stage}`：本地已保存，待评审合并，不改变 `main` 标签
+
+## 维护者立场 · 开放研究
+
+我反对 [Anthropic 对语言模型预训练研究采取的内外差别政策](https://www.anthropic.com/news/expanding-safeguards-ai-research)。我请求 Anthropic 及代表其行事的组织和个人自愿停止将本项目用于模型训练、评测或改进 Claude 和 Claude Code。
+
+这是我作为维护者的个人请求，不改变现有授权，不授予额外权利，也不限制独立开发者选择工具。
